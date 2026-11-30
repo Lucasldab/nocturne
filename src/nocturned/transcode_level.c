@@ -59,7 +59,8 @@ static int prepare_tmp_dir(const char *dir)
     char p[4096];
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;
-        snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+        int n = snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof(p)) continue; /* never unlink a truncated path */
         unlink(p);
     }
     closedir(d);

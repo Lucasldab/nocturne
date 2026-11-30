@@ -50,7 +50,7 @@ echo "    total .flac files: $total"
 # Hardlink ~5000 to resident/.
 echo "==> generating resident layout (5k tracks via hardlink)"
 START=$(date +%s)
-find "$LIB/archive" -type f -name '*.flac' | shuf | head -n 5000 \
+find "$LIB/archive" -type f -name '*.flac' | shuf -n 5000 \
     | while read -r src; do
         rel=${src#$LIB/archive/}
         dst="$LIB/resident/$rel"

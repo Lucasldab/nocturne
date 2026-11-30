@@ -22,7 +22,7 @@ test -f "$GAP" || { echo "missing: $GAP" >&2; exit 1; }
 
 WORK=$(mktemp -d -t nocturne-gap-XXXXXX)
 trap 'rm -rf "$WORK"' EXIT
-export NOCTURNE_GAP_HOST= NOCTURNE_GAP_META="$WORK"
+export NOCTURNE_GAP_HOST='' NOCTURNE_GAP_META="$WORK"
 fail=0
 
 sh "$GAP" "want a sleep timer"

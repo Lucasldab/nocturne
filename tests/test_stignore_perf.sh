@@ -18,7 +18,7 @@
 set -euo pipefail
 
 WORK=$(mktemp -d -t stignore-perf-XXXXXX)
-trap "rm -rf '$WORK'" EXIT
+trap 'rm -rf "$WORK"' EXIT
 
 # Pre-flight disk check.
 free_kb=$(df --output=avail "$WORK" | tail -1)

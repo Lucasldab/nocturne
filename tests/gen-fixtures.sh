@@ -20,8 +20,6 @@ command -v ffmpeg >/dev/null \
 
 HAVE_OPUSTAGS=0
 if command -v opustags >/dev/null; then HAVE_OPUSTAGS=1; fi
-HAVE_METAFLAC=0
-if command -v metaflac >/dev/null; then HAVE_METAFLAC=1; fi
 
 # --- shared 1-second silence source ---
 SRC="$OUTDIR/.silence.wav"

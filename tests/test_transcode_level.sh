@@ -105,7 +105,8 @@ row=$(sqlite3 "$DB" "SELECT transcode_gain_db < -3, abs(transcode_lufs + 9) < 1.
                             transcode_size_bytes = $(stat -c %s "$OUT")
                      FROM residency_state WHERE sha256='aa'")
 [ "$row" = "1|1|1" ] || fail "row not updated as expected: $row"
-ls -A "$LIB/resident/A/B" | grep -v -E '^[tuv]\.(opus|m4a)$' && fail "stray file in resident/"
+stray=$(find "$LIB/resident/A/B" -mindepth 1 -maxdepth 1 -printf '%f\n' | grep -v -E '^[tuv]\.(opus|m4a)$' || true)
+[ -z "$stray" ] || fail "stray file in resident/: $stray"
 [ -z "$(ls -A "$LIB/.transcode-level-tmp")" ] || fail "temp dir not empty (stale temp not cleared?)"
 
 # 4. Already-levelled row untouched.

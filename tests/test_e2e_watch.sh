@@ -37,7 +37,7 @@ cp tests/fixtures/clean_id3v24.mp3 "$TMP/library/Artist/Album/03.mp3"
 echo "==> [4/5] poll DB for the new row (up to 10s)"
 DB_PATH="$TMP/nocturne/nocturne.db"
 found=0
-for i in $(seq 1 20); do
+for _ in $(seq 1 20); do
     if [ -f "$DB_PATH" ] \
        && sqlite3 "$DB_PATH" "SELECT path FROM tracks WHERE path LIKE '%03.mp3';" 2>/dev/null \
           | grep -q '03.mp3'; then
@@ -55,7 +55,7 @@ fi
 echo "==> [5/5] SIGTERM the watcher"
 kill -TERM "$WPID"
 # Wait up to 5s for clean shutdown.
-for i in $(seq 1 10); do
+for _ in $(seq 1 10); do
     if ! kill -0 "$WPID" 2>/dev/null; then
         break
     fi

@@ -38,8 +38,8 @@ fun AlbumDetailHeader(
     album: AlbumEntity,
     residentTrackCount: Int,
     totalDurationMin: Int,
-    container: AppContainer? = null,
     modifier: Modifier = Modifier,
+    container: AppContainer? = null,
 ) {
     Row(
         modifier = modifier
@@ -72,7 +72,7 @@ fun AlbumDetailHeader(
             )
             Text(
                 text = album.albumArtist.firstOrNull().orEmpty(),
-                style = MonoText(13),
+                style = monoText(13),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
                 maxLines = 1,
@@ -92,13 +92,13 @@ fun AlbumDetailHeader(
 
             Text(
                 text = line1,
-                style = MonoText(11).copy(lineHeight = 18.sp),
+                style = monoText(11).copy(lineHeight = 18.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
                 text = line2,
-                style = MonoText(11).copy(lineHeight = 18.sp),
+                style = monoText(11).copy(lineHeight = 18.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
@@ -125,7 +125,7 @@ private fun Pill(text: String, active: Boolean) {
                  else MaterialTheme.colorScheme.onSurfaceVariant
     Text(
         text = text,
-        style = MonoText(11).copy(letterSpacing = 0.5.sp),
+        style = monoText(11).copy(letterSpacing = 0.5.sp),
         color = accent,
         modifier = Modifier
             .border(width = 1.dp, color = accent)
@@ -134,7 +134,7 @@ private fun Pill(text: String, active: Boolean) {
 }
 
 @Composable
-private fun MonoText(sizeSp: Int): TextStyle = TextStyle(
+private fun monoText(sizeSp: Int): TextStyle = TextStyle(
     fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
     fontSize = sizeSp.sp,
 )

@@ -331,7 +331,12 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return try {
             super.onStartCommand(intent, flags, startId)
-        } catch (e: android.app.ForegroundServiceStartNotAllowedException) {
+        } catch (e: IllegalStateException) {
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+                e !is android.app.ForegroundServiceStartNotAllowedException
+            ) {
+                throw e
+            }
             android.util.Log.w("nocturne", "FGS promotion denied during graceful stop — ignoring", e)
             stopSelf()
             START_NOT_STICKY

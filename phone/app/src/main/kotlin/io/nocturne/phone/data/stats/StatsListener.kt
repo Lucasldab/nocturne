@@ -1,9 +1,11 @@
 package io.nocturne.phone.data.stats
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -59,6 +61,7 @@ class StatsListener(
                 if (tracker.openTrackId == null) tracker.onItemStarted(current)
             }
             Player.STATE_ENDED -> emit(tracker.onEnded(current, player.currentPosition))
+            Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
         }
     }
 
@@ -75,6 +78,7 @@ class StatsListener(
         rememberCurrentAndNext()
     }
 
+    @OptIn(UnstableApi::class)
     override fun onPositionDiscontinuity(
         oldPosition: Player.PositionInfo,
         newPosition: Player.PositionInfo,

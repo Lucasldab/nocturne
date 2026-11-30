@@ -15,7 +15,7 @@ BIN="${BIN:-build/nocturned}"
 test -x "$BIN" || { echo "missing binary: $BIN" >&2; exit 1; }
 
 WORK=$(mktemp -d -t nocturne-goldens-XXXXXX)
-trap "rm -rf '$WORK'" EXIT
+trap 'rm -rf "$WORK"' EXIT
 
 META="$WORK/meta"
 DB="$WORK/nocturne/nocturne.db"

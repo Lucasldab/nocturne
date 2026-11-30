@@ -13,7 +13,7 @@ BIN="${BIN:-build/nocturned}"
 test -x "$BIN" || { echo "missing binary: $BIN" >&2; exit 1; }
 
 TMP=$(mktemp -d -t nocturne-integ-XXXXXX)
-trap "rm -rf '$TMP'" EXIT
+trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP" XDG_DATA_HOME="$TMP" XDG_CACHE_HOME="$TMP" XDG_CONFIG_HOME="$TMP"
 
 mkdir -p "$TMP/library/Artist/Album" "$TMP/sync-meta"

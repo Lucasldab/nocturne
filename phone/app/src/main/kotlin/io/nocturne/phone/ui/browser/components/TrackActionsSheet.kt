@@ -76,7 +76,7 @@ fun TrackActionsSheet(
             )
             Text(
                 text = displayName,
-                style = MonoText(13),
+                style = monoText(13),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -115,7 +115,7 @@ fun TrackActionsSheet(
             title = {
                 Text(
                     text = "── delete $unitWord ──",
-                    style = MonoText(12).copy(letterSpacing = 1.5.sp),
+                    style = monoText(12).copy(letterSpacing = 1.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
@@ -124,7 +124,7 @@ fun TrackActionsSheet(
                     text = "$displayName\n\nfiles unlinked from archive + resident, " +
                         "sha blacklisted (future re-imports refused), db rows " +
                         "dropped. cannot be undone.",
-                    style = MonoText(12),
+                    style = monoText(12),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             },
@@ -139,7 +139,7 @@ fun TrackActionsSheet(
                 ) {
                     Text(
                         text = "$ delete",
-                        style = MonoText(13),
+                        style = monoText(13),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -148,7 +148,7 @@ fun TrackActionsSheet(
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text(
                         text = "$ cancel",
-                        style = MonoText(13),
+                        style = monoText(13),
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -173,14 +173,14 @@ private fun CommandRow(
         Column {
             Text(
                 text = "$ $command",
-                style = MonoText(14),
+                style = monoText(14),
                 color = if (destructive) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = hint,
-                style = MonoText(11),
+                style = monoText(11),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -198,7 +198,7 @@ private fun DividerLine() {
 }
 
 @Composable
-private fun MonoText(sizeSp: Int): TextStyle = TextStyle(
+private fun monoText(sizeSp: Int): TextStyle = TextStyle(
     fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
     fontSize = sizeSp.sp,
 )

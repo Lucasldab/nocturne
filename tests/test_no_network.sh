@@ -152,7 +152,7 @@ if ! command -v strace >/dev/null 2>&1; then
     echo "    SKIP: strace not installed (still — see STATE.md deferred follow-up)"
 else
     TMPHOME=$(mktemp -d -t cross03-XXXXXX)
-    trap "rm -rf '$TMPHOME'" EXIT
+    trap 'rm -rf "$TMPHOME"' EXIT
     mkdir -p "$TMPHOME/sync-meta" "$TMPHOME/lib" "$TMPHOME/meta/stats"
 
     # Pre-stage a tiny library so scan/resolve/rotate have something to do.

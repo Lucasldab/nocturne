@@ -564,7 +564,7 @@ static int handle_pin(json_t *root, struct nocturne_db *db,
 
     /* Re-pinning a track clears any prior unsync override. Without this,
      * a track that was once unsync'd stays excluded from the manifest
-     * (resolve_cmd's WHERE NOT EXISTS filter against unsync_overrides)
+     * (the resolver leaves out tracks with an active unsync_overrides row)
      * even after the user explicitly pins it again — the silent
      * "I pinned it but it won't download" symptom. Track-only: album-
      * unit pins/unsyncs aren't supported by the override table anyway. */

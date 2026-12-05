@@ -16,6 +16,9 @@
  *  12. Pins (priority 10) push past cap (CONTEXT pins-as-override decision).
  *  13. Loved bucket: only liked=1 rows.
  *  14. Top-played bucket: only phone- src plays.
+ *  15. Exploration picks are stable under candidate-set changes.
+ *  16. Sync eligibility: unsynced/rested/blacklisted tracks take no cap or
+ *      bucket slots; an expired rest is eligible again.
  */
 
 #define _GNU_SOURCE
@@ -408,6 +411,92 @@ int main(int argc, char **argv)
         expect(same < want / 2, "explore: a new seed picks a mostly new set");
 
         manifest_free(&m1); manifest_free(&m2); manifest_free(&m3); manifest_free(&m4);
+        config_free(&cfg);
+        db_close(db); unlink(dbp); free(dbp);
+    }
+
+    /* 16. Sync eligibility is decided before the cap is spent. Tracks the
+     *     user unsynced, rested (until in the future) or blacklisted still
+     *     qualify via recent_adds, but must not take cap or bucket slots
+     *     from tracks that can actually go to the phone. A rest whose
+     *     `until` has passed counts as eligible again. The ineligible
+     *     tracks are both the newest (first in recent_adds) and the lowest
+     *     sha256 (first in cap admission), so any leak shows. */
+    {
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        static const char *const ineligible[] = { "elig00000", "elig00001", "elig00002" };
+        for (int i = 0; i < 8; i++) {
+            char sha[32]; snprintf(sha, sizeof(sha), "elig%05d", i);
+            char path[64]; snprintf(path, sizeof(path), "/tmp/elig%d.mp3", i);
+            char date[32]; snprintf(date, sizeof(date), "2026-04-1%dT00:00:00Z", 7 - i);
+            insert_track(db, sha, path, 100LL * 1024 * 1024, date);
+        }
+        exec_sql(db,
+            "INSERT INTO unsync_overrides (sha256, until, added_at) VALUES "
+            "('elig00000', NULL, '2026-04-20T00:00:00Z'), "
+            "('elig00001', '2999-01-01T00:00:00Z', '2026-04-20T00:00:00Z'), "
+            "('elig00003', '2000-01-01T00:00:00Z', '2026-04-20T00:00:00Z')");
+        exec_sql(db,
+            "INSERT INTO track_blacklist (sha256, reason, added_at) VALUES "
+            "('elig00002', 'didnt_like', '2026-04-20T00:00:00Z')");
+
+        /* recent_adds only, cap = 3 tracks. */
+        struct nocturne_config cfg; config_default(&cfg);
+        for (size_t i = 0; i < cfg.buckets_n; i++) {
+            if (strcmp(cfg.buckets[i].name, "recent_adds") != 0) cfg.buckets[i].count = 0;
+            else cfg.buckets[i].count = 100;
+        }
+        cfg.cap_bytes = 300LL * 1024 * 1024;
+        cfg.cap_effective_ratio = 1.0;
+        cfg.hysteresis_ratio = 0.0;
+
+        struct manifest m;
+        resolver_run(db, &cfg, &m);
+        expect(resident_index(&m, "elig00000") < 0,
+               "eligibility: unsynced track is not resident");
+        expect(resident_index(&m, "elig00001") < 0,
+               "eligibility: track rested until a future time is not resident");
+        expect(resident_index(&m, "elig00002") < 0,
+               "eligibility: blacklisted track is not resident");
+        expect(resident_index(&m, "elig00003") >= 0,
+               "eligibility: track whose rest has expired is resident again");
+        long long sent = 0;
+        for (size_t i = 0; i < m.resident_n; i++) {
+            int skip = 0;
+            for (size_t k = 0; k < sizeof(ineligible) / sizeof(*ineligible); k++)
+                if (!strcmp(m.resident[i].sha256, ineligible[k])) skip = 1;
+            if (!skip) sent += m.resident[i].size_bytes;
+        }
+        expect(m.resident_n == 3 && sent == 300LL * 1024 * 1024,
+               "eligibility: cap filled with 3 eligible tracks");
+        expect(m.used_bytes == sent,
+               "eligibility: used_bytes is the size of the tracks sent");
+        manifest_free(&m);
+
+        /* Bucket slots too: recent_adds count=4 with a huge cap yields the
+         * 4 newest eligible tracks, not 4 minus the ineligible ones. */
+        for (size_t i = 0; i < cfg.buckets_n; i++) {
+            if (!strcmp(cfg.buckets[i].name, "recent_adds")) cfg.buckets[i].count = 4;
+        }
+        cfg.cap_bytes = 100LL * 1024 * 1024 * 1024;
+        resolver_run(db, &cfg, &m);
+        expect(m.resident_n == 4 &&
+               resident_index(&m, "elig00003") >= 0 &&
+               resident_index(&m, "elig00006") >= 0,
+               "eligibility: a bucket's count is filled with eligible tracks");
+        manifest_free(&m);
+
+        /* Pins are subject to the same rule: an unsync newer than the pin
+         * (ingest clears the override on re-pin) keeps the track off. */
+        exec_sql(db,
+            "INSERT INTO pins (unit, id, pinned, updated_at) VALUES "
+            "('track', 'elig00000', 1, '2026-04-19T00:00:00Z')");
+        resolver_run(db, &cfg, &m);
+        expect(resident_index(&m, "elig00000") < 0,
+               "eligibility: an unsynced pinned track is not resident");
+        manifest_free(&m);
+
         config_free(&cfg);
         db_close(db); unlink(dbp); free(dbp);
     }

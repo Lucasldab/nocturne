@@ -25,6 +25,13 @@
  * cap check; a track currently OUT gets a 10% size surcharge. Stable
  * across small score perturbations.
  *
+ * Sync eligibility: a track the user unsynced (unsync_overrides, until NULL
+ * or still in the future) or blacklisted ("didn't like") is never a
+ * candidate. Every bucket query excludes it, so it takes neither a bucket
+ * slot nor cap bytes, and used_bytes is exactly what the phone receives.
+ * A timed rest ends once its `until` passes. Pins obey the same rule;
+ * ingest clears the override when the user pins the track again.
+ *
  * Cold-start (RESOLVE-06): when phone plays < cold_start_play_threshold,
  * only recent_adds + exploration contribute. Manifest still non-empty.
  *
@@ -180,11 +187,20 @@ static int run_bucket_select(struct sqlite3 *raw, const char *sql,
     return rc;
 }
 
-/* Per-bucket SQL templates. Every query returns (sha256, size_bytes). */
+/* Per-bucket SQL templates. Every query returns (sha256, size_bytes) and
+ * keeps only tracks that may sync (see the header comment). `until` is
+ * ISO-8601 UTC, so a string compare against now is a time compare. */
+
+#define SYNC_ELIGIBLE(col) \
+    " NOT EXISTS (SELECT 1 FROM unsync_overrides u WHERE u.sha256 = " col \
+    "             AND (u.until IS NULL " \
+    "                  OR u.until > strftime('%Y-%m-%dT%H:%M:%SZ','now'))) " \
+    " AND NOT EXISTS (SELECT 1 FROM track_blacklist b WHERE b.sha256 = " col ") "
 
 static const char *SQL_RECENT_ADDS =
-    "SELECT sha256, size_bytes FROM tracks "
-    "ORDER BY date_added DESC, sha256 ASC LIMIT ?";
+    "SELECT t.sha256, t.size_bytes FROM tracks t "
+    "WHERE" SYNC_ELIGIBLE("t.sha256")
+    "ORDER BY t.date_added DESC, t.sha256 ASC LIMIT ?";
 
 static const char *SQL_TOP_PLAYED =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
@@ -192,6 +208,7 @@ static const char *SQL_TOP_PLAYED =
     "      WHERE src LIKE 'phone-%' AND is_skip=0 "
     "        AND (?1=0 OR strftime('%s', played_at) >= ?1) "
     "      GROUP BY sha256) p ON p.sha256 = t.sha256 "
+    "WHERE" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY p.plays DESC, t.sha256 ASC LIMIT ?2";
 
 static const char *SQL_RECENT_PLAYS =
@@ -200,6 +217,7 @@ static const char *SQL_RECENT_PLAYS =
     "      WHERE src LIKE 'phone-%' AND is_skip=0 "
     "        AND (?1=0 OR strftime('%s', played_at) >= ?1) "
     "      GROUP BY sha256) p ON p.sha256 = t.sha256 "
+    "WHERE" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY p.last_played DESC, t.sha256 ASC LIMIT ?2";
 
 /* Schema 0004 reshaped likes from (sha256 PK, liked, updated_at) to
@@ -211,13 +229,14 @@ static const char *SQL_RECENT_PLAYS =
 static const char *SQL_LOVED =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "JOIN likes l ON l.unit='track' AND l.id = t.sha256 "
-    "WHERE l.liked = 1 "
+    "WHERE l.liked = 1 AND" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY l.ts DESC, t.sha256 ASC LIMIT ?";
 
 static const char *SQL_PINS_TRACKS =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "JOIN pins p ON p.unit='track' AND p.id = t.sha256 "
-    "WHERE p.pinned = 1 LIMIT ?";
+    "WHERE p.pinned = 1 AND" SYNC_ELIGIBLE("t.sha256")
+    "LIMIT ?";
 
 /* Weekly Discovery — 20 picks for the current week, written by
  * `nocturned discover` once a week (Monday 00:00 systemd timer). The picker
@@ -229,6 +248,7 @@ static const char *SQL_WEEKLY_DISCOVERY_PICKS =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "JOIN weekly_discovery_picks w ON w.sha256 = t.sha256 "
     "WHERE w.week_start = (SELECT MAX(week_start) FROM weekly_discovery_picks) "
+    "  AND" SYNC_ELIGIBLE("t.sha256")
     "LIMIT ?";
 
 /* For exploration we want all candidate sha256s (tracks with no phone
@@ -237,6 +257,7 @@ static const char *SQL_EXPLORATION_CANDIDATES =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "WHERE NOT EXISTS (SELECT 1 FROM plays p "
     "                  WHERE p.sha256 = t.sha256 AND p.src LIKE 'phone-%') "
+    "  AND" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY t.sha256 ASC";
 
 /* === deterministic exploration ranking =================================== */

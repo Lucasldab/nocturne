@@ -35,7 +35,7 @@ data class HomeState(
  * Reads two files the desktop publishes into the meta tree and Syncthing
  * delivers: discovery.json (tracks you own but have not heard) and
  * recommendations.json (artists you do NOT own). Both are plain files — the app
- * has no INTERNET permission (CROSS-01), so every query it might need is
+ * has no INTERNET permission, so every query it might need is
  * pre-built on the desktop.
  *
  * Tapping a row writes a DownloadEntity; DownloadsWriter drains it to

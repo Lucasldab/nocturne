@@ -29,9 +29,8 @@ fun ArtistsScreen(
     modifier: Modifier = Modifier,
     container: AppContainer? = null,
 ) {
-    // Quick task 260430-vtb (Bug 1): swapped from Pager → non-paged StateFlow.
-    // Pager+scrollToItem silently swallowed seeks past the loaded window;
-    // non-paged List lets LetterScrollRail snap to any letter.
+    // Non-paged on purpose: Pager+scrollToItem silently swallowed seeks past
+    // the loaded window; a plain List lets LetterScrollRail snap to any letter.
     val artistsList by vm.artistsAll.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var letterMap by remember { mutableStateOf<Map<Char, Int>>(emptyMap()) }

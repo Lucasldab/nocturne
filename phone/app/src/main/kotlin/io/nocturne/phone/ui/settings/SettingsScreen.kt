@@ -28,18 +28,11 @@ import io.nocturne.phone.data.AppContainer
 import kotlinx.coroutines.launch
 
 /**
- * Phase 6 (STATS-06 / UI-SPEC Surface 3): read-only Settings screen.
+ * Settings screen.
  *
- * Single section "STATS SYNC" displaying the relative time of the last
- * successful JSONL append (proxy for "ready to sync" — phone has no direct
- * visibility into desktop ingestion, per CONTEXT.md D-27).
- *
- * No buttons, no toggles, no actions in v1. Future polish phases may add
- * sleep timer / theme switcher etc. — out of scope for Phase 6.
- *
- * Animation gate: per UI-SPEC, no animated-visibility / fade primitives between
- * the empty state and the timestamp row — recompose-on-Flow-emit is the only
- * motion. Library-internal Scaffold/TopAppBar inset adjustments are exempt.
+ * "STATS SYNC" shows the relative time of the last successful JSONL append
+ * (proxy for "ready to sync" — the phone has no direct visibility into
+ * desktop ingestion). "MUSIC FOLDER" picks the SAF tree playback reads from.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,14 +78,12 @@ fun SettingsScreen(container: AppContainer) {
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            // Section header — UI-SPEC: literal "STATS SYNC", labelMedium / onSurfaceVariant
             Text(
                 text = "STATS SYNC",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
             )
-            // Primary row — empty-state vs. last-event copy verbatim per UI-SPEC.
             val ts = lastSync
             Text(
                 text = if (ts == null) {
@@ -103,7 +94,6 @@ fun SettingsScreen(container: AppContainer) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            // Caption — verbatim per UI-SPEC Copywriting Contract.
             Text(
                 text = "Sync delivery depends on WiFi and Syncthing.",
                 style = MaterialTheme.typography.bodySmall,
@@ -111,7 +101,6 @@ fun SettingsScreen(container: AppContainer) {
                 modifier = Modifier.padding(top = 4.dp),
             )
 
-            // MUSIC FOLDER section (Phase 8 hw-acceptance fix).
             // GrapheneOS + targetSdk 35 blocks raw file:// reads outside the app
             // private dir. The audio files live in the user's Syncthing-Fork
             // sync-files folder; the player needs a SAF tree URI for that
@@ -123,10 +112,12 @@ fun SettingsScreen(container: AppContainer) {
                 modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
             )
             Text(
-                text = if (musicTreeUri == null) {
-                    "Not selected — playback will fail until you pick the Syncthing music-files folder."
-                } else {
-                    "Selected: ${musicTreeUri!!.toUri().lastPathSegment ?: musicTreeUri}"
+                text = musicTreeUri.let { uri ->
+                    if (uri == null) {
+                        "Not selected — playback will fail until you pick the Syncthing music-files folder."
+                    } else {
+                        "Selected: ${uri.toUri().lastPathSegment ?: uri}"
+                    }
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,

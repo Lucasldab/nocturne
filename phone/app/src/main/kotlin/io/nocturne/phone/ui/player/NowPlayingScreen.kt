@@ -69,15 +69,8 @@ import io.nocturne.phone.ui.browser.components.TrackActionsSheet
 import io.nocturne.phone.ui.theme.NocturneTheme
 
 /**
- * UI-SPEC Surface 1. Full-screen now-playing surface.
- *
- * Uses the extracted-body pattern from SearchOverlay.kt: the public function
- * reads MediaController state via a Player.Listener, then delegates to the
- * private NowPlayingBody which takes plain data — making it preview-safe.
- *
- * Animation gate: no AnimatedVisibility / animateContentSize / Crossfade.
- * Library-internal motion (PlayPauseButton icon morph, ProgressSlider thumb)
- * is exempt per UI-SPEC Animation Gate.
+ * Full-screen now-playing surface. Reads MediaController state via a
+ * Player.Listener, then delegates to NowPlayingBody.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -107,9 +100,9 @@ fun NowPlayingScreen(
         onDispose { controller.removeListener(listener) }
     }
 
-    // Eyebrow text reflects actual transport state. Was hardcoded to "playing"
-    // which produced "▸ playing / no track playing" contradictions when the
-    // queue exhausted or the service was killed mid-session.
+    // Eyebrow text reflects the actual transport state, so an exhausted queue
+    // or a service killed mid-session doesn't read "▸ playing / no track
+    // playing".
     val eyebrow = when {
         !hasItem -> "idle"
         playbackState == Player.STATE_BUFFERING -> "buffering"
@@ -162,8 +155,7 @@ private fun NowPlayingBody(
     onBack: () -> Unit,
     onLogGap: () -> Unit,
 ) {
-    // Terminal Now Playing per ratified
-    // `nowPlayingVariant: 'terminal'`. Metadata-led, file-info card, sticky
+    // Terminal Now Playing: metadata-led, file-info card, sticky
     // bottom transport. Top-row breadcrumb `~/now-playing` reinforces the
     // shell aesthetic. 88dp art (not 300dp) — leaves vertical room for the
     // queue below the file-info block.
@@ -471,14 +463,14 @@ private fun formatMs(ms: Long): String {
  * table styled like a tiny TUI block:
  *
  *   ┌─────────────────────────────────────┐
- *   │ format    audio                     │
- *   │ track     5/10                      │
- *   │ duration  03:42                     │
+ *   │ format    flac 912 kbps             │
+ *   │ size      24 mb                     │
+ *   │ track     5                         │
  *   │ resident  yes                       │
+ *   │ genre     ambient                   │
  *   └─────────────────────────────────────┘
  *
- * Mono throughout, two columns (label / value), 1dp surfaceVariant border.
- * Pulls metadata from the live MediaController — no DAO call needed for v1.
+ * Mono throughout, two columns (label / value), all values lowercase.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -487,12 +479,7 @@ private fun FileInfoCard(
     currentIndex: Int,
     track: io.nocturne.phone.data.db.entity.TrackEntity?,
 ) {
-    // FileInfoCard locked spec (NowPlaying terminal):
-    //   border 1px #1A1A1A · padding 10dp all sides · sharp corners
-    //   font JetBrains Mono 11sp / lineHeight 1.7em · color #8A8A8A everywhere
-    //   (NO label/value contrast — entire card is muted)
-    //   5 rows in order: format · size · track · resident · genre
-    //   all values lowercase
+    // No label/value contrast — the entire card is muted.
     val mono = androidx.compose.ui.text.TextStyle(
         fontFamily = JetBrainsMono,
         fontSize = 11.sp,
@@ -605,12 +592,6 @@ private fun FileInfoRow(
         Text(text = value, style = style, color = valueColor)
     }
 }
-
-// ---------------------------------------------------------------------------
-// Previews -- use the static body pattern so Android Studio can render them
-// without a real MediaController. See SearchOverlay.kt for the established
-// project convention.
-// ---------------------------------------------------------------------------
 
 @Preview(showBackground = true, backgroundColor = 0xFF0A0A0A)
 @Composable

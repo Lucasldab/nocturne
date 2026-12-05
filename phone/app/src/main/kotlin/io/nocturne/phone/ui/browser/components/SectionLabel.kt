@@ -10,12 +10,6 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Mono-lowercase letterspaced section header at the top of each browse screen.
- * Per SectionLabel:
- *   font: monospace 11sp
- *   color: onSurfaceVariant (muted)
- *   letterSpacing: 1
- *   text: lowercase
- *   padding: 12dp top / 16dp horizontal / 8dp bottom
  *
  * Examples:
  *   "47 albums · 32 resident"

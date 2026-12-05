@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
  * purpose and matches the setup contract.
  *
  * Persists the granted SAF tree URI via `takePersistableUriPermission`
- * BEFORE storing it (Pitfall 29).
+ * BEFORE storing it, so it survives reboots.
  */
 @Composable
 fun MusicFolderPickerScreen(

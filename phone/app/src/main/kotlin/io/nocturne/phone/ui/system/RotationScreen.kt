@@ -30,15 +30,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.nocturne.phone.data.AppContainer
 
 /**
- * Rotation / smart-buckets dashboard, now an inline
- * utility-mode content slot (no Scaffold / TopAppBar / back-button — the
- * BrowserRoot shell owns chrome). Mirrors
- * /tmp/nocturne-design/nocturne/project/screens-system.jsx lines 11-80.
+ * Rotation / smart-buckets dashboard, an inline utility-mode content slot
+ * (no Scaffold / TopAppBar / back-button — the BrowserRoot shell owns chrome).
  *
  * Renders bucket-bar (proportional fill) + per-bucket rows + an honest
  * empty state for "recent rotations" — the daemon's rotation log is not
- * surfaced on-device by design (CROSS-03 forbids hitting the daemon REST
- * from the phone), so we don't fake one.
+ * surfaced on-device by design (the phone never talks to the daemon
+ * directly), so we don't fake one.
  */
 @Composable
 fun RotationScreen(container: AppContainer) {

@@ -24,8 +24,8 @@ import java.util.UUID
  *     without waiting for the periodic poll. Throws no errors — on JSONL
  *     write failure the row stays `synced = 0` and the next drain call
  *     (e.g. PlaybackService.onCreate) retries.
- *   - [refresh]: one-shot status poll. Bound to the periodic 5s loop
- *     started in [startPollingWhileVisible].
+ *   - [refresh]: one-shot status poll.
+ *   - [pollLoop]: the periodic 5s poll while the section is visible.
  */
 class DownloadsViewModel(
     private val container: AppContainer,

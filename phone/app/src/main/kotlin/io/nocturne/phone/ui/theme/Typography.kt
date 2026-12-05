@@ -8,11 +8,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.nocturne.phone.R
 
-// Inter sans-serif — bundled OFL TTFs (Inter v4 static, optical size 18pt).
-// Adopted per pass; system Sans replaced for the
-// headline / title text styles. Body / label slots stay on monospace
-// (FontFamily.Monospace = Roboto Mono on Android) to preserve the
-// terminal-feel established in earlier phases.
+// Inter sans-serif — bundled OFL TTFs (Inter v4 static, optical size 18pt) —
+// for headline / title styles. Body / label slots stay on JetBrains Mono for
+// the terminal feel.
 private val Inter = FontFamily(
     Font(R.font.inter_regular,  FontWeight.Normal),
     Font(R.font.inter_medium,   FontWeight.Medium),

@@ -40,10 +40,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Storage / budget screen, now an inline utility-mode
- * content slot (no Scaffold / TopAppBar / back-button — the BrowserRoot shell
- * owns chrome). Mirrors
- * /tmp/nocturne-design/nocturne/project/screens-system.jsx lines 199-263.
+ * Storage / budget screen, an inline utility-mode content slot (no Scaffold /
+ * TopAppBar / back-button — the BrowserRoot shell owns chrome).
  *
  * Donut-fill summary + per-bucket bytes breakdown + 4..32 GB cap slider
  * persisted via SyncPrefs.storageBudgetGb. The slider is currently
@@ -76,7 +74,7 @@ fun StorageScreen(container: AppContainer) {
     // Float-backed slider state. Material3 Slider's onValueChange fires with
     // continuous floats; rounding to Int per-callback froze the thumb until the
     // drag crossed a whole-GB boundary (sluggish-feeling slider). We hold the
-    // float live, snap-to-int via `steps`, and only persist the int on release.
+    // float live and only persist the int on release.
     var localBudget by remember(budgetGb) { mutableFloatStateOf(budgetGb.toFloat()) }
     val localBudgetInt = localBudget.toInt().coerceIn(4, 32)
 
@@ -142,7 +140,7 @@ fun StorageScreen(container: AppContainer) {
             }
         }
 
-        // Slider design spec (locked 2026-04-28 storage-cap-slider):
+        // Slider colours:
         //   accent (thumb + active track) — #8C41B4 (deeper purple than primary
         //   #7E3AA0; matches the reference accent-color)
         //   labels (section header + 4/32 GB endpoints) — #8A8A8A literal

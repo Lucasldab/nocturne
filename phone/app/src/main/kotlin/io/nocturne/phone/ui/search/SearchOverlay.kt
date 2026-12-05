@@ -43,12 +43,10 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
 /**
- * Modal-style search surface.
+ * Modal-style search surface, opened from BrowserRoot.
  *
- * Plan 04-07 wires the trigger from BrowserRoot.
- * Plan 05-06 adds pin wiring:
  *   - [pinnedIds] is the shared Set<String> from BrowserViewModel.pinnedIdSet.
- *   - [onPinTrack] routes to BrowserViewModel.pinTrack(trackId) on non-resident tap.
+ *   - [onPinTrack] runs on a non-resident tap.
  */
 @Composable
 fun SearchOverlay(

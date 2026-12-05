@@ -29,7 +29,7 @@ import java.io.InputStreamReader
  *    the Stats screen can render real titles instead of sha256 prefixes)
  *
  * No direct network calls — all I/O goes through the user-granted SAF tree
- * URI and Room. Honors the CROSS-03 / audit-network gate.
+ * URI and Room.
  *
  * `refreshRotation()` and `refreshStats()` are idempotent; the screens call
  * them in a `LaunchedEffect(Unit)` so re-entry rebuilds the view.

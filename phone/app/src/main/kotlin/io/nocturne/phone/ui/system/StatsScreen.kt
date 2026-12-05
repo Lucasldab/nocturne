@@ -39,10 +39,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Stats / listening dashboard, now an inline
- * utility-mode content slot (no Scaffold / TopAppBar / back-button — the
- * BrowserRoot shell owns chrome). Mirrors
- * /tmp/nocturne-design/nocturne/project/screens-system.jsx lines 268-308.
+ * Stats / listening dashboard, an inline utility-mode content slot (no
+ * Scaffold / TopAppBar / back-button — the BrowserRoot shell owns chrome).
  *
  * Hero counts (listened / plays / unique) + 7d × 24h heatmap + top-played
  * list. All data is aggregated by StatsAggregator from the local

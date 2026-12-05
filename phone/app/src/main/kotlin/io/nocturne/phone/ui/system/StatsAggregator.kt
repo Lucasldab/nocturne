@@ -10,7 +10,7 @@ import java.time.ZoneId
 /**
  * Stats aggregator (pure JVM).
  *
- * Reads the local-only `stats/phone-<deviceid>.jsonl` produced by Phase 6's
+ * Reads the local-only `stats/phone-<deviceid>.jsonl` produced by
  * StatsWriter and rolls it up into the shape the System / Stats screen
  * renders: hero counts, top-played list, and a 7d × 24h heatmap.
  *
@@ -40,7 +40,7 @@ data class StatsView(
     /**
      * trackId -> max ev.ts observed for that track. Already computed inside
      * [StatsAggregator.aggregate]; exposed for the Tracks-tab "recently
-     * listened" sort mode (quick task 260430-s5u).
+     * listened" sort mode.
      */
     val perTrackLastTs: Map<String, Long> = emptyMap(),
 ) {
@@ -82,8 +82,7 @@ object StatsAggregator {
          * When true, skip the `ev.ts < windowStartMs` filter — every event is
          * counted regardless of age. The future-cutoff sanity guard
          * (`ev.ts > nowMs + 1d`) still applies. Used by the Tracks-tab
-         * "most listened" / "recently listened" sort modes (quick task
-         * 260430-s5u) where the user wants their full play history, not a
+         * "most listened" / "recently listened" sort modes where the user wants their full play history, not a
          * 7d/30d/1y window.
          */
         allTime: Boolean = false,

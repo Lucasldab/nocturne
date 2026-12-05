@@ -76,7 +76,7 @@ object RotationAggregator {
             }
         }
         val canonicalRows = CANONICAL_ORDER
-            .filter { accs[it]?.count != null && accs[it]!!.count > 0 }
+            .filter { (accs[it]?.count ?: 0) > 0 }
             .map { id ->
                 val a = accs.getValue(id)
                 BucketRow(

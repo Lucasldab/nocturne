@@ -41,11 +41,6 @@ import java.io.InputStreamReader
  *
  * Detail flows (`tracksByAlbum` / `tracksByArtist` / `tracksByGenre`) are
  * created on demand because their query parameter is per-route.
- *
- * Phase 5 (plan 05-06) additions:
- *  - [pinnedIdSet]: StateFlow<Set<String>> derived from PinDao.allPinnedIds().
- *    Efficient: one Flow shared across all call sites; no per-track Flows.
- *  - [pinTrack]: pins through TrackIntents.
  */
 class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -56,11 +51,9 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         initialLoadSize = 100,
     )
 
-    // Note: top-level alphabetical browse axes (tracks / albums / artists) used
-    // to be Pager-backed but were swapped to non-paged StateFlows below
-    // (tracksAlphabetical / albumsAll / artistsAll) for quick task 260430-vtb
-    // Bug 1 + Bug 3 — Pager+scrollToItem can't reach indices outside the
-    // loaded paging window. Detail-screen and genre-tab Pagers stay paged.
+    // The alphabetical browse axes (tracksAlphabetical / albumsAll /
+    // artistsAll below) are non-paged: Pager+scrollToItem can't reach indices
+    // outside the loaded paging window. The genre tab stays paged.
 
     val genres: Flow<PagingData<GenreEntity>> =
         Pager(cfg) { container.db.genreDao().pagedAll() }.flow.cachedIn(viewModelScope)
@@ -84,7 +77,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     suspend fun artistById(id: String): ArtistEntity? = container.db.artistDao().byId(id)
 
     /**
-     * Non-paged album track list for PLAY-07 queue building (plan 05-03).
+     * Non-paged album track list for queue building.
      * Albums are bounded (<30 tracks typically) — no Paging needed here.
      */
     suspend fun tracksByAlbumList(albumId: String): List<TrackEntity> =
@@ -96,10 +89,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
      */
     suspend fun tracksAllList(): List<TrackEntity> =
         container.db.trackDao().listAll()
-
-    // -------------------------------------------------------------------------
-    // Phase 5 (plan 05-06) — PLAY-10: pin write from the catalog browser
-    // -------------------------------------------------------------------------
 
     /**
      * Set of currently-pinned track IDs derived from PinDao.allPinnedIds().
@@ -120,7 +109,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Map of pinned track id -> pinnedAt epoch-ms. Powers the
-     * RecentlyDownloaded pin overlay (quick task 260430-vtb Bug 2). Filtered
+     * RecentlyDownloaded pin overlay. Filtered
      * to unit="track" rows with pinned=true so unpinned tombstones don't leak
      * into the ordering.
      */
@@ -137,23 +126,9 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                 initialValue = emptyMap(),
             )
 
-    // -------------------------------------------------------------------------
-    // Quick task 260430-wt0 (Bug 1): Room-Flow-backed alphabetical browse axes.
-    //
-    // Previously these were `flow { emit(suspend listAll()) }.stateIn(...)` —
-    // single-emit, so when the catalog reconciler flipped isResident on
-    // already-loaded rows the screen never re-rendered until the user navigated
-    // away and back. Switching to `dao.flowAll(): Flow<List<X>>` plumbs Room's
-    // table-change notifications all the way to Compose so live updates land.
-    // `flowOn(IO)` is belt-and-suspenders — Room handles its own dispatcher
-    // routing, but downstream `.map { ... }` consumers (none today, but cheap
-    // to insulate) won't accidentally re-suspend on Main.
-    //
-    // Earlier (quick task 260430-vtb) this surface was switched from Pager to
-    // non-paged so the LetterScrollRail could scrollToItem to indices outside
-    // the paging window; that decision is preserved here — the only change is
-    // single-emit → Room-Flow.
-    // -------------------------------------------------------------------------
+    // Room Flows rather than a one-shot listAll(), so when the catalog
+    // reconciler flips isResident on already-loaded rows the screen
+    // re-renders without navigating away and back.
 
     val tracksAlphabetical: StateFlow<List<TrackEntity>> =
         container.db.trackDao().flowAll()
@@ -182,22 +157,11 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                 initialValue = emptyList(),
             )
 
-    // -------------------------------------------------------------------------
-    // Quick task 260430-wt0 (Bug 4): non-paged Album/Artist Detail track lists.
-    //
-    // AlbumDetailScreen / ArtistDetailScreen previously rendered tracks via
-    // `Pager(cfg) { dao.pagedByAlbum/Artist(id) }`; cold-load latency was
-    // dominated by Pager warm-up despite albums having ~30 tracks. Switch to
-    // Room-Flow non-paged + per-id memoized StateFlow so:
-    //   (a) cold-load is a single SELECT (no pagination overhead)
-    //   (b) live isResident updates propagate (same fix as Bug 1)
-    //   (c) re-entering an album within 5s reuses the live subscription
-    //
-    // Cache grows bounded by user navigation; tearing down on
-    // WhileSubscribed(5_000) keeps the upstream Flow cold when nothing
-    // observes. Eviction is intentionally absent — albums/artists are bounded
-    // (~hundreds), and cleared via VM teardown on activity destroy.
-    // -------------------------------------------------------------------------
+    // Non-paged Album/Artist Detail track lists, memoized per id: Pager
+    // warm-up dominated cold load for ~30-track albums, Room Flows carry live
+    // isResident updates, and re-entering within 5s reuses the subscription.
+    // No eviction: albums/artists number in the hundreds and the cache dies
+    // with the VM.
 
     private val tracksByAlbumStateCache = mutableMapOf<String, StateFlow<List<TrackEntity>>>()
 
@@ -226,7 +190,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         }
 
     // -------------------------------------------------------------------------
-    // Pinned-track download progress (SAF-stat probe; no network — CROSS-01).
+    // Pinned-track download progress (SAF-stat probe; no network).
     //
     // Polls every 5s while the StateFlow has subscribers. Each tick re-derives
     // the set of pinned-but-not-resident track ids from pinDao + tracks table
@@ -325,12 +289,12 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     // -------------------------------------------------------------------------
-    // Quick task 260430-s5u — Tracks-tab sort modes.
+    // Tracks-tab sort modes.
     //
     // [trackSortMode] mirrors SyncPrefs so process death + relaunch restores
     // the user's last selection. [tracksSorted] is the non-paged sorted list
-    // for the three non-Alphabetical modes (Alphabetical keeps the existing
-    // paged path so the letter rail's row-index math stays valid).
+    // for the three non-Alphabetical modes (Alphabetical uses
+    // tracksAlphabetical so the letter rail's row-index math stays valid).
     //
     // Stats JSONL is read lazily and cached in [_statsView]: only modes that
     // need play counts / lastTs (MostListened + RecentlyListened) trigger
@@ -355,8 +319,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Reads the local stats JSONL via the same SAF pattern SystemViewModel
-     * uses (kept private there — duplicated here verbatim rather than
-     * widening visibility, per scope_decisions point 4).
+     * uses (kept private there).
      *
      * Returns [StatsView.empty] on any first-run failure (no SAF tree yet,
      * stats dir missing, file missing) — the sort flow renders a
@@ -385,7 +348,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             .flatMapLatest { mode ->
                 flow {
                     if (mode == TrackSortMode.Alphabetical) {
-                        // Alphabetical uses the paged path; this StateFlow
+                        // Alphabetical uses tracksAlphabetical; this StateFlow
                         // is irrelevant. Emit an empty list so subscribers
                         // that don't gate on mode see a coherent value.
                         emit(emptyList())
@@ -401,9 +364,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                     } else {
                         StatsView.empty()
                     }
-                    // Quick task 260430-vtb Bug 2: feed pinnedAt into the
-                    // RecentlyDownloaded ordering. StateFlow read is
-                    // non-suspending so this doesn't introduce a join point.
+                    // StateFlow read is non-suspending, so no join point.
                     val pinnedAtMap = if (mode == TrackSortMode.RecentlyDownloaded) {
                         pinnedAtById.value
                     } else {

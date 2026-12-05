@@ -1,8 +1,7 @@
 package io.nocturne.phone.ui.browser
 
 /**
- * String routes for Navigation Compose 2.9 (Navigation 3 is alpha — forbidden
- * by tech-stack lock). Detail routes encode the row id as a path parameter so
+ * String routes for Navigation Compose 2.9. Detail routes encode the row id as a path parameter so
  * the destination handler can resolve the entity from Room without holding it
  * in the back stack.
  */

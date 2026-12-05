@@ -36,25 +36,17 @@ fun TracksScreen(
 ) {
     val sortMode by vm.trackSortMode.collectAsStateWithLifecycle()
 
-    // PLAY-10: collect pinnedIdSet once per screen for efficient pin state.
+    // One pinnedIdSet per screen rather than a flow per row.
     val pinnedIds by vm.pinnedIdSet.collectAsStateWithLifecycle()
     val pullProgress by vm.pinnedDownloadProgress.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
 
     if (sortMode == TrackSortMode.Alphabetical) {
-        // -----------------------------------------------------------------
-        // Alphabetical: non-paged tracksAlphabetical StateFlow + LetterScrollRail.
-        //
-        // Quick task 260430-vtb (Bug 1 + Bug 3): swapped from Pager so
-        // LetterScrollRail.scrollToItem(target) lands on a real row even
-        // when the target index is past the would-have-been-loaded paging
-        // window, and so cold-start render no longer waits on Pager warm-up.
-        //
-        // Sort-toggle is the first list item; section-label is second.
-        // Letter rail row-index map keeps the +2 offset (sort-toggle +
-        // section-label).
-        // -----------------------------------------------------------------
+        // Non-paged so LetterScrollRail.scrollToItem(target) lands on a real
+        // row even past what a Pager would have loaded, and cold start does
+        // not wait on Pager warm-up. The letter map is offset by +2 for the
+        // sort-toggle and section-label items.
         val tracksList by vm.tracksAlphabetical.collectAsStateWithLifecycle()
         var letterMap by remember { mutableStateOf<Map<Char, Int>>(emptyMap()) }
 
@@ -109,12 +101,8 @@ fun TracksScreen(
             )
         }
     } else {
-        // -----------------------------------------------------------------
-        // MostListened / RecentlyListened / RecentlyDownloaded: non-paged
-        // sorted list driven by BrowserViewModel.tracksSorted. Letter rail
-        // is intentionally absent — the alpha-sorted row-index buckets do
-        // not match these orderings (per scope_decision 7 / spec point 3).
-        // -----------------------------------------------------------------
+        // No letter rail: the alphabetical row-index buckets do not match
+        // these orderings.
         val sorted by vm.tracksSorted.collectAsStateWithLifecycle()
         Box(
             modifier = modifier

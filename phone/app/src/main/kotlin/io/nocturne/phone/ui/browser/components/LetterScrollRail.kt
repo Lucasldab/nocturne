@@ -54,24 +54,19 @@ object LetterIndex {
  * Right-edge A..Z + '#' fastscroller rail.
  *
  * Behavior:
- *  - Faded baseline (alpha 0.35) so it does not clutter the terminal aesthetic.
+ *  - Invisible at rest (alpha 0) so it does not clutter the terminal aesthetic.
  *  - Any list scroll bumps the rail to full alpha (1.0); after ~1.5s of idle,
- *    it animates back down over 400ms.
+ *    it fades back out over 400ms.
  *  - Tap on a populated letter snaps the [listState] (no animation — instant
  *    snap matches a fastscroller's expectation and avoids re-triggering the
  *    isScrollInProgress fade-in).
  *  - Letters absent from [letterIndex] render at alpha 0.25 with the muted
  *    palette tone and have no click handler (tap is a no-op).
  *
- * Note: this composable intentionally avoids the high-level visibility /
- * crossfade animation primitives that are banned by the Phase 6 grep gate
- * in browser/system/player code. The single Animatable<Float> +
- * Modifier.alpha pattern is the project precedent.
- *
  * Each letter is wrapped in a full-rail-width Box so the tappable target is
  * (rail-width × row-height) rather than the glyph's intrinsic bounds. On a
  * 16dp-wide rail with 27 letters, the glyph-only hit area was ~6×10dp with
- * 1dp dead-zones that swallowed real-device taps (quick task 260430-wt0 Bug 2).
+ * 1dp dead-zones that swallowed real-device taps.
  */
 @Composable
 fun LetterScrollRail(
@@ -80,10 +75,6 @@ fun LetterScrollRail(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    // Baseline 0 = rail fully invisible at rest. Appears only while the user
-    // is actively scrolling (or interacting with the rail itself), then
-    // fades back to invisible after 1500ms idle. Per user request — too
-    // intrusive at the previous 0.35 baseline.
     val alpha = remember { Animatable(0f) }
     val railHeightPx = remember { mutableIntStateOf(0) }
     val lastTargetIdx = remember { mutableIntStateOf(-1) }
@@ -92,7 +83,6 @@ fun LetterScrollRail(
         if (listState.isScrollInProgress) {
             alpha.snapTo(1f)
         } else {
-            // 1500ms idle → fade fully out (0f).
             delay(1500L)
             alpha.animateTo(
                 targetValue = 0f,
@@ -126,9 +116,7 @@ fun LetterScrollRail(
 
     Column(
         modifier = modifier
-            // 40dp (was 28dp) — round-2 ship at 28dp still produced "great
-            // difficulty hitting the right letter" on real device. Going
-            // wider trades a thicker rail for actually-tappable letters.
+            // 40dp: at 28dp the letters were hard to hit on a real device.
             .width(40.dp)
             .fillMaxHeight()
             .alpha(alpha.value)
@@ -147,14 +135,9 @@ fun LetterScrollRail(
             .pointerInput(letterIndex) {
                 detectTapGestures(onTap = { offset -> handleY(offset.y) })
             },
-        // SpaceEvenly distributes letters across the FULL rail height so the
-        // Y / 27 math in handleY actually maps to the visible letter under
-        // the finger. Arrangement.Center previously clustered letters in the
-        // middle of the rail with empty space above/below — finger-Y was
-        // computed against the full rail height but glyphs were only in the
-        // middle, so taps near the top targeted '#' (computed at y≈0) but
-        // visually '#' was halfway down the rail. The mismatch was the
-        // user-reported "considers the # button way above the actual UI #".
+        // Letters must span the FULL rail height so the y / 27 math in handleY
+        // maps to the glyph under the finger; centred letters put '#' halfway
+        // down while handleY targeted it at y≈0.
         verticalArrangement = Arrangement.SpaceEvenly,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

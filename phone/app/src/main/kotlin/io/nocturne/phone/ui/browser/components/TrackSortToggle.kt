@@ -15,12 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.nocturne.phone.ui.browser.TrackSortMode
 
-/**
- * Mono-font helper duplicated from `RotationScreen.monoStyle` (which lives
- * in `io.nocturne.phone.ui.system` with `internal` visibility — outside
- * scope here). Four-line copy is the precedent over hoisting a shared
- * theme module (per quick task 260430-s5u plan, scope decision: option a).
- */
+/** Mono-font helper, a copy of `RotationScreen.monoStyle`. */
 @Composable
 private fun mono(sizeSp: Int): TextStyle = TextStyle(
     fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
@@ -30,8 +25,7 @@ private fun mono(sizeSp: Int): TextStyle = TextStyle(
 /**
  * Four-chip horizontally-scrollable row: `[a-z]  most  recent  added`.
  * Active mode is bracketed in primary color; inactive modes are muted
- * onSurfaceVariant. Mirrors the StatsScreen window-toggle (lines 85-108)
- * — the visual precedent for lightweight terminal toggles in this app.
+ * onSurfaceVariant. Mirrors the StatsScreen window-toggle.
  *
  * Wrapped in [horizontalScroll] because four labels can overflow narrow
  * screens; the existing 3-tab Stats toggle does not need this.

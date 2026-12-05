@@ -26,9 +26,9 @@ import io.nocturne.phone.ui.theme.NocturneTheme
  * First-run / empty-DB screen. Renders intro copy in the dark monospace
  * theme and a single SAF folder-picker button. On the launcher's callback,
  * we MUST call `takePersistableUriPermission` BEFORE returning the URI so
- * the permission survives reboots (Pitfall 29).
+ * the permission survives reboots.
  *
- * Both READ + WRITE flags are persisted: Phase 6 stats writers (JsonlFileWriter,
+ * Both READ + WRITE flags are persisted: the stats writers (JsonlFileWriter,
  * .nocturne-deviceid) append into this tree. A READ-only grant raises
  * `SecurityException: requires android.permission.MANAGE_DOCUMENTS` on first
  * write. Pre-0.4.40 builds shipped READ-only — the AppRoot upgrade check

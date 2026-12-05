@@ -44,8 +44,7 @@ import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
 import io.nocturne.phone.ui.theme.NocturneTheme
 
 /**
- * Minimal mini-player per pass (ratified
- * `miniVariant: 'minimal'`). Single 44dp line above the NavigationBar:
+ * Minimal mini-player: a single 44dp line above the NavigationBar:
  *
  *   • title · artist                                        ⏵
  *
@@ -56,7 +55,7 @@ import io.nocturne.phone.ui.theme.NocturneTheme
  *
  * Visibility is gated by the caller:
  *   `if (controller != null && controller.currentMediaItem != null) { MiniPlayer(...) }`
- * — no AnimatedVisibility (UI-SPEC Animation Gate).
+ * — no AnimatedVisibility.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -143,7 +142,6 @@ fun MiniPlayer(
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 6dp purple dot — accent indicator, replaces the 36dp art thumb.
             Box(
                 modifier = Modifier
                     .size(6.dp)

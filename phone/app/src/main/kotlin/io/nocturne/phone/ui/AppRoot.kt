@@ -44,8 +44,8 @@ private const val LOADING_SENTINEL = "__loading__"
  *  - while metaTreeUri flow has not yet emitted: splash.
  *  - if metaTreeUri is null OR DB has 0 tracks: FirstRunScreen, then
  *    ImportProgressScreen on importer state changes.
- *  - if metaTreeUri non-null AND tracks > 0: BrowserPlaceholder
- *    (Plan 04-05 replaces this).
+ *  - if metaTreeUri non-null AND tracks > 0: MusicFolderPickerScreen until
+ *    the music folder is picked, then BrowserRoot.
  */
 @Composable
 fun AppRoot(app: NocturneApp) {
@@ -63,7 +63,7 @@ fun AppRoot(app: NocturneApp) {
     }
 
     // 0.4.40 SAF write-grant upgrade: pre-0.4.40 only persisted READ on the
-    // meta tree, so first JSONL append from Phase 6 stats writers crashed
+    // meta tree, so first JSONL append from the stats writers crashed
     // with SecurityException ("requires MANAGE_DOCUMENTS"). Detect a stale
     // READ-only grant on the persisted URI, release it, and clear the
     // pref — AppRoot then re-routes to FirstRunScreen which now takes
@@ -85,10 +85,8 @@ fun AppRoot(app: NocturneApp) {
         }
     }
 
-    // v0.4.6: cold-start reconcile flipped isResident for newly-pinned
-    // tracks but only on first composition.
-    // v0.4.7: 45s mtime poll while composed.
-    // v0.4.8: ON_RESUME reconcile. GrapheneOS aggressively kills backgrounded
+    // Reconcile runs on cold start, on ON_RESUME and on a 45s mtime poll.
+    // ON_RESUME matters because GrapheneOS aggressively kills backgrounded
     // apps; if nocturne dies while waiting for Syncthing to pull a file, the
     // poll never gets to fire. ON_RESUME runs every time the user returns to
     // the app — short backgrounding (process alive) AND process restart both
@@ -137,9 +135,10 @@ fun AppRoot(app: NocturneApp) {
     // valid. ON_RESUME below fires before SyncPrefs flows have emitted on
     // first composition, so we'd skip the very first reconcile without this.
     LaunchedEffect(metaTreeUri, trackCount) {
-        if (metaTreeUri == LOADING_SENTINEL || metaTreeUri == null) return@LaunchedEffect
+        val uri = metaTreeUri
+        if (uri == null || uri == LOADING_SENTINEL) return@LaunchedEffect
         if (trackCount <= 0) return@LaunchedEffect
-        runReconcile(metaTreeUri!!)
+        runReconcile(uri)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -205,15 +204,11 @@ fun AppRoot(app: NocturneApp) {
                 }
             }
             // Metadata + import done, but the music folder hasn't been picked
-            // yet — render the same first-run picker style for the music dir
-            // (setup contract: pick metadata then
-            // music in sequence, no Settings detour).
+            // yet — pick metadata then music in sequence, no Settings detour.
             musicTreeUri == null -> {
                 io.nocturne.phone.ui.firstrun.MusicFolderPickerScreen(
-                    onFolderPicked = { uri ->
-                        // Caller side-effects: persist URI to SyncPrefs. Done
-                        // inside the picker via SyncPrefs.setMusicTreeUri.
-                    },
+                    // The picker persists the URI to SyncPrefs itself.
+                    onFolderPicked = {},
                     syncPrefs = container.syncPrefs,
                 )
             }
@@ -243,9 +238,8 @@ private fun FirstRunRoute(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(state) {
-        if (state is ImportState.Succeeded) {
-            onSucceeded((state as ImportState.Succeeded).result)
-        }
+        val s = state
+        if (s is ImportState.Succeeded) onSucceeded(s.result)
     }
 
     when (state) {
@@ -266,10 +260,7 @@ private fun FirstRunRoute(
     }
 }
 
-/**
- * Manual ViewModelProvider.Factory — Phase 4 convention; plan 04-06 follows
- * this same pattern for its search VM (no Hilt).
- */
+/** Manual ViewModelProvider.Factory (no Hilt). */
 class FirstRunVMFactory(private val container: AppContainer) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =

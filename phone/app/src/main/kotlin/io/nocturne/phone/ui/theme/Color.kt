@@ -2,10 +2,9 @@ package io.nocturne.phone.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Fixed terminal-feel palette. NO Material You / dynamic color (CAT-06).
-// Tightened 2026-04-28: backgrounds darker per user request, primaries
-// dropped one stop deeper, secondaryContainer carries alpha so the selected
-// nav-pill reads as a tint rather than a solid block.
+// Fixed terminal-feel palette. NO Material You / dynamic color.
+// secondaryContainer carries alpha so the selected nav-pill reads as a tint
+// rather than a solid block.
 internal val NocturneBackground = Color(0xFF050505)
 internal val NocturneSurface    = Color(0xFF0E0E0E)
 internal val NocturneSurfaceVariant = Color(0xFF161616)
@@ -19,5 +18,5 @@ internal val NocturneOnPrimary  = Color(0xFF000000)
 internal val NocturneSecondaryContainer = Color(0x805B2378)
 internal val NocturneError      = Color(0xFFCF6679)
 
-// Visual conventions for resident vs catalog distinction (CAT-05).
+// Visual conventions for resident vs catalog distinction.
 const val NON_RESIDENT_ALPHA: Float = 0.5f

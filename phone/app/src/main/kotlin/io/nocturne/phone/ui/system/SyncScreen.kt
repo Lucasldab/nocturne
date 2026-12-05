@@ -46,12 +46,12 @@ import kotlinx.coroutines.launch
  * Sync / syncthing screen — inline utility-mode content slot (no Scaffold /
  * TopAppBar / back-button; BrowserRoot owns chrome).
  *
- * Phone has no INTERNET permission (CROSS-01) so we cannot call Syncthing's
+ * Phone has no INTERNET permission so we cannot call Syncthing's
  * REST API. Live progress for pinned-but-not-resident tracks is derived from
  * SAF stats on Syncthing's `.syncthing.<name>.tmp` staging files (see
  * SyncProgressRepository). Peer-list / codec / connection state still
  * unavailable — those genuinely require Syncthing's REST and would force
- * dropping CROSS-01.
+ * adding the INTERNET permission.
  */
 @Composable
 fun SyncScreen(container: AppContainer, browserVm: BrowserViewModel? = null) {
@@ -80,7 +80,6 @@ fun SyncScreen(container: AppContainer, browserVm: BrowserViewModel? = null) {
         TerminalPrompt("~/sync", modifier = Modifier.padding(top = 16.dp))
         ScreenHero("syncthing")
 
-        // Status row.
         val configured = metaUri != null && musicUri != null
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -197,8 +196,8 @@ fun SyncScreen(container: AppContainer, browserVm: BrowserViewModel? = null) {
         }
 
         // Live download progress for pinned-not-resident tracks. Derived
-        // from SAF stats on Syncthing's staging files (no network — CROSS-01
-        // intact). See SyncProgressRepository.
+        // from SAF stats on Syncthing's staging files (no network). See
+        // SyncProgressRepository.
         if (browserVm != null) {
             val progress by browserVm.pinnedDownloadProgress.collectAsStateWithLifecycle()
             SectionHeader("downloads")
@@ -231,12 +230,10 @@ fun SyncScreen(container: AppContainer, browserVm: BrowserViewModel? = null) {
             }
         }
 
-        // -------------------------------------------------------------------
         // $ download — phone-initiated request to flacget on the desktop.
         // Writes downloads-phone-<dev>.jsonl via DownloadsWriter; the daemon's
         // `download` subcommand shells flacget per request and echoes status
         // back through downloads-desktop.jsonl which DownloadStatusReader tails.
-        // -------------------------------------------------------------------
         SectionHeader("download")
         DownloadSection(container = container)
 

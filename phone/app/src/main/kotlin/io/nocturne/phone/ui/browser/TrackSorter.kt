@@ -13,7 +13,7 @@ import io.nocturne.phone.data.db.entity.TrackEntity
  * The map parameters default to empty so callers that don't have stats
  * (e.g. `Alphabetical`) can elide the JSONL read; `RecentlyDownloaded`
  * accepts an optional `perTrackPinnedAt` overlay so freshly-pinned tracks
- * outrank bulk-rescanned older catalog rows (quick task 260430-vtb Bug 2).
+ * outrank bulk-rescanned older catalog rows.
  *
  * @param tracks unsorted list (typically the result of `TrackDao.listAll()`).
  * @param mode sort mode to apply.
@@ -48,21 +48,12 @@ object TrackSorter {
                     .then(byTitle),
             )
             TrackSortMode.RecentlyDownloaded -> {
-                // Quick task 260430-wt0 Bug 3: filter to currently-resident tracks
-                // BEFORE sorting. The user's mental model: "Recently Downloaded" =
-                // currently on the phone, ordered by when they arrived. Non-resident
-                // tracks (catalog rows that aren't on disk) shouldn't appear in this
-                // view at all. Other sort modes are unchanged — Alphabetical is "the
-                // whole library", and the play-history-driven modes legitimately
-                // surface non-resident tracks the user has previously played.
+                // "Recently Downloaded" = currently on the phone, ordered by when
+                // it arrived, so non-resident catalog rows are left out. The other
+                // modes are the whole library / play history and keep them.
                 //
-                // pinnedAt overlay (quick task 260430-vtb Bug 2) is preserved: a
-                // freshly pinned + already-resident track outranks a bulk-rescanned
-                // older catalog row that shares the same dateAdded. dateAdded is
-                // ISO-8601 UTC ("2026-04-30T12:34:56Z" emitted by the daemon's
-                // scan.c). Parse to epoch ms; on parse failure fall back to MIN so
-                // the pinnedAt contribution still wins if the user pinned this
-                // track.
+                // dateAdded is ISO-8601 UTC from the daemon's scan.c; on parse
+                // failure fall back to MIN so a pinnedAt still ranks the track.
                 val resident = tracks.filter { it.isResident }
                 if (resident.isEmpty()) return resident
                 fun keyOf(t: TrackEntity): Long {

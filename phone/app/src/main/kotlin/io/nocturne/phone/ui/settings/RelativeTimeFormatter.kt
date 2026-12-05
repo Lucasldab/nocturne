@@ -5,10 +5,10 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * Phase 6 (STATS-06 / UI-SPEC Surface 3): pure JVM relative-time formatter
+ * Pure JVM relative-time formatter
  * for the SettingsScreen "Last event logged: ..." row.
  *
- * Buckets (per UI-SPEC Copywriting Contract):
+ * Buckets:
  *   < 60s             → "just now"
  *   < 60m             → "1 minute ago" / "N minutes ago"
  *   < 24h             → "1 hour ago" / "N hours ago"

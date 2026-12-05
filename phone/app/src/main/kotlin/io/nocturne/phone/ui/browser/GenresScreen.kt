@@ -13,8 +13,8 @@ import io.nocturne.phone.ui.browser.components.GenreRow
 import io.nocturne.phone.ui.browser.components.SectionLabel
 
 /**
- * Genre detail (per-genre track list) is deferred to v1.x — Phase 4 only
- * lists genres + their track counts. Tap is a no-op for now.
+ * Genre detail (per-genre track list) is not built yet: this only lists
+ * genres + their track counts, and tap is a no-op.
  */
 @Composable
 fun GenresScreen(vm: BrowserViewModel, modifier: Modifier = Modifier) {

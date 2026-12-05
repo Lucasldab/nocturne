@@ -39,10 +39,6 @@ fun ArtistRow(artist: ArtistEntity, onTap: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // : artist row trailing pill shows resident
-        // / total track ratio. Empty here at the row level (we don't know
-        // residency without an extra DAO query); the overall trackCount is
-        // still useful as a tertiary at-a-glance metric.
         Text(
             text = "${artist.trackCount}",
             style = MaterialTheme.typography.labelSmall,

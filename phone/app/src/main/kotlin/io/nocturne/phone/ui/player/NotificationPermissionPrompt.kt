@@ -42,9 +42,6 @@ import kotlinx.coroutines.launch
  * For the Allow path, step (3) runs in the launcher's result callback (after
  * the system dialog dismisses), NOT in the Allow tap onClick — otherwise
  * playback would start while the OS dialog is still on screen.
- *
- * Animation gate: AlertDialog is a Material3 component with no AnimatedVisibility
- * wrapper added by project code. The dialog enter/exit animation is library-internal.
  */
 @Composable
 fun FirstPlayNotifGate(
@@ -84,7 +81,7 @@ fun FirstPlayNotifGate(
     // keyed on pendingAction identity so re-entries pick up new actions.
     LaunchedEffect(pendingAction) {
         val action = pendingAction ?: return@LaunchedEffect
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || isGranted() || notifPromptShown) {
+        if (isGranted() || notifPromptShown) {
             action()
             onConsumed()
         } else {
@@ -103,7 +100,6 @@ fun FirstPlayNotifGate(
             title = { Text("Notifications", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text(
-                    // UI-SPEC Copywriting Contract
                     "Notifications let you control playback from the lock screen. Tap outside to skip.",
                     style = MaterialTheme.typography.bodyMedium,
                 )

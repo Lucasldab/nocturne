@@ -113,8 +113,7 @@ fun BrowserRoot(
     // process death / rotation should reset to browse for predictability.
     var inUtility by remember { mutableStateOf(false) }
     var activeUtility by remember { mutableStateOf("rotation") }
-    // Hold the mini-player → unpin directly, with an undo snackbar (friction
-    // log 2026-11-07). The unpin is staged in PlayerViewModel and only written
+    // Hold the mini-player → unpin directly, with an undo snackbar. The unpin is staged in PlayerViewModel and only written
     // once the snackbar goes away without undo.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     val snackScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -241,8 +240,6 @@ fun BrowserRoot(
                                 actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                             ),
                         )
-                        // 1px hairline under the brand row, color #c5c0b9 per
-                        // hand-tuning.
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -307,9 +304,7 @@ fun BrowserRoot(
                             },
                         )
                     }
-                    // 1dp top hairline #837A6C above the bottom nav. Warmer
-                    // tan tone separates nav from mini-player / content above
-                    // (revert from the dark #1A1A1A pass — user spec update).
+                    // Warm tan hairline separates nav from mini-player / content above.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -489,9 +484,6 @@ fun BrowserRoot(
                 },
             )
         }
-        // Mini-player + nav-bar are now stacked in the Scaffold bottomBar slot
-        // above (no longer overlaid via Box.align so they can't visually clash
-        // with the NavigationBar or the gesture inset).
         gapScreen?.let { screen ->
             GapSheet(
                 send = { text ->
@@ -508,10 +500,8 @@ fun BrowserRoot(
 }
 
 /**
- * Top-bar wordmark — `$ nocturne▌` prompt-style per the * design pass (ratified default `brandMode: 'lower'`). Monospace family with the
- * cursor block in the primary accent color, leaning into the project's terminal
- * aesthetic without adding a font dependency (system mono is sufficient on
- * GrapheneOS + Pixel; F-Droid reproducible-build path stays clean).
+ * Top-bar wordmark — `$ nocturne▌` prompt-style in JetBrains Mono, with the
+ * prompt and cursor block in the primary accent color.
  */
 @Composable
 private fun BrandWordmark() {

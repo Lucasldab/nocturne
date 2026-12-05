@@ -47,7 +47,7 @@ fun ArtistDetailScreen(
     val albums by vm.albumsByArtist(artistId).collectAsStateWithLifecycle(initialValue = emptyList())
     val tracks by vm.tracksByArtistState(artistId).collectAsStateWithLifecycle()
 
-    // PLAY-10: collect pinnedIdSet once per screen for efficient pin state.
+    // One pinnedIdSet per screen rather than a flow per row.
     val pinnedIds by vm.pinnedIdSet.collectAsStateWithLifecycle()
     val pullProgress by vm.pinnedDownloadProgress.collectAsStateWithLifecycle()
 

@@ -26,10 +26,9 @@ import io.nocturne.phone.ui.browser.Routes
 import io.nocturne.phone.ui.theme.JetBrainsMono
 
 /**
- * Bottom navigation bar — custom layout per the locked design spec
- * (260428 storage-cap-slider message tail).
+ * Bottom navigation bar — custom layout.
  *
- * - Container: 80dp height, surface (#121212) bg, 4 equal-flex tabs.
+ * - Container: 80dp height, surface bg, equal-flex tabs.
  * - Glyph pill (top row): JetBrains Mono 13sp / 500, padding 4dp×14dp,
  *   border-radius 12dp. Inactive transparent + #8A8A8A; active rgba(140,
  *   65, 180, 0.18) ≈ 0x2E8C41B4 + #8C41B4.

@@ -25,10 +25,7 @@ import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.db.entity.AlbumEntity
 
 /**
- * Album Detail header block (spec: screens-browse.jsx → AlbumDetail header).
- *
- * Outer wrapper: padding 8/16/16 (top/sides/bottom), flex row, gap 14dp.
- * Two children: 96dp AlbumArt and a metadata column.
+ * Album Detail header block: 96dp AlbumArt and a metadata column.
  *
  * Static block — no taps. Lives between the BackButton row and the 1dp
  * surfaceVariant divider that separates it from the track list.
@@ -47,15 +44,9 @@ fun AlbumDetailHeader(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Subelement 1: 96dp art tile. AlbumArt already paints the
-        // deterministic gradient under the bitmap; the spec's pattern
-        // overlay + initials caption render only when no real cover is
-        // present, so the production case (cover.jpg sidecars in place)
-        // shows a clean image and the fallback shows the synthetic art.
         AlbumArt(seed = album.id, size = 96.dp, container = container)
 
-        // Subelement 2: metadata column (4dp top pad to optically align
-        // with the art's top edge, accounting for cap height).
+        // 4dp top pad optically aligns the text cap height with the art.
         Column(
             modifier = Modifier.padding(top = 4.dp),
         ) {
@@ -66,7 +57,7 @@ fun AlbumDetailHeader(
                     fontFamily = MaterialTheme.typography.titleLarge.fontFamily,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 24.sp,  // 1.2× of 20
+                    lineHeight = 24.sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -79,13 +70,9 @@ fun AlbumDetailHeader(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // Two-line secondary block (mono, lh ~1.6).
-            val genreLower = album.year?.let { "$it · " } ?: ""
+            // No genre here: AlbumEntity has no genre column (it lives on tracks).
             val line1 = buildString {
                 if (album.year != null) append(album.year).append(" · ")
-                // AlbumEntity has no genre column; pull from album_artist as a
-                // weak proxy is wrong — leave blank if no genre available.
-                // (genre lives on tracks; aggregate would require a query.)
             }.trimEnd(' ', '·').ifBlank { "—" }
             val totalSizeStr = fmtBytes(album.totalSizeBytes)
             val line2 = "${album.trackCount} tracks · $totalDurationMin min · $totalSizeStr"
@@ -102,7 +89,6 @@ fun AlbumDetailHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // Pills row.
             Row(
                 modifier = Modifier.padding(top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -139,7 +125,7 @@ private fun monoText(sizeSp: Int): TextStyle = TextStyle(
     fontSize = sizeSp.sp,
 )
 
-/** "412 MB", "1.2 GB" — matches the JSX fmtBytes contract. */
+/** "412 MB", "1.2 GB". */
 internal fun fmtBytes(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     val kb = bytes / 1024.0

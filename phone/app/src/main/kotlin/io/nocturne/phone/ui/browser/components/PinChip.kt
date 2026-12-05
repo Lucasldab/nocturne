@@ -15,7 +15,7 @@ import io.nocturne.phone.ui.theme.NocturneTheme
  * Pin chip rendered next to TrackRow / AlbumRow entries that the user
  * has pinned, OR next to non-resident rows so the user can pin them.
  *
- * Three visual states (pin-as-download contract):
+ * Three visual states:
  *
  *   [PinState.NotPinned]            offer-to-pin (only shown on non-resident rows):
  *     border  = onSurfaceVariant
@@ -41,9 +41,6 @@ import io.nocturne.phone.ui.theme.NocturneTheme
  * Tap toggles pin state via the call-site's `onClick` lambda which routes
  * through `BrowserViewModel.togglePinTrack` / `togglePinAlbum`. On a
  * pinned row, tap-again unpins (emits a `pinned: false` JSONL tombstone).
- *
- * Compose strong-skipping: this composable is skippable because all params
- * are stable primitives + `() -> Unit`.
  */
 enum class PinState { NotPinned, PinnedPulling, PinnedReady }
 

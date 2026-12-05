@@ -20,8 +20,7 @@ private val NocturneColorScheme = darkColorScheme(
 
 @Composable
 fun NocturneTheme(content: @Composable () -> Unit) {
-    // FORBIDDEN by CAT-06: dynamicDarkColorScheme(...). Must NOT branch
-    // on Build.VERSION_CODES.S to opt into Material You.
+    // No dynamicDarkColorScheme: the palette is fixed, never Material You.
     MaterialTheme(
         colorScheme = NocturneColorScheme,
         typography  = NocturneTypography,

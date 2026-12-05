@@ -22,11 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * shared chrome for the four System sub-screens.
- *
- * Mirrors the per-bucket palette from the canonical design source
- * /tmp/nocturne-design/nocturne/project/screens-system.jsx (BUCKETS array
- * colors). Index ordering follows RotationAggregator.CANONICAL_ORDER so the
+ * Per-bucket accent colours for the System sub-screens. Index ordering follows RotationAggregator.CANONICAL_ORDER so the
  * Rotation bucket-bar and Storage by-bucket bars share one accent across
  * screens.
  */
@@ -44,7 +40,7 @@ object BucketColors {
 
 /**
  * `── header ──` divider rendered MONO 11sp letterSpacing 1.5sp,
- * onSurfaceVariant. Matches the JSX SectionHeader component.
+ * onSurfaceVariant.
  */
 @Composable
 fun SectionHeader(
@@ -80,7 +76,7 @@ fun TerminalPrompt(path: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Bold sans 22sp screen title — matches the SANS22 hero in the design. */
+/** Bold sans 22sp screen title. */
 @Composable
 fun ScreenHero(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -97,7 +93,7 @@ fun ScreenHero(text: String, modifier: Modifier = Modifier) {
 /**
  * Utility-mode tab bar. Four horizontal tabs sit
  * directly below the BrowserRoot TopAppBar when the shell is in utility
- * mode (◇ → ◆). Mirrors phone-shell.jsx lines 50-66:
+ * mode (◇ → ◆):
  *
  *   - 36dp tall row, surface bg
  *   - MONO 11sp letterSpacing 0.5sp tab labels

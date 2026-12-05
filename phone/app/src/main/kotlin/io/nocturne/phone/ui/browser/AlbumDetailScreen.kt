@@ -54,8 +54,7 @@ fun AlbumDetailScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val container = (ctx.applicationContext as io.nocturne.phone.NocturneApp).container
 
-    // PLAY-10: collect pinnedIdSet once per screen; each TrackRow reads its
-    // isPinned state from this shared set (more efficient than per-row flows).
+    // One pinnedIdSet per screen rather than a flow per row.
     val pinnedIds by vm.pinnedIdSet.collectAsStateWithLifecycle()
 
     // SAF-stat-derived download progress for PinnedPulling rows. ViewModel
@@ -67,7 +66,6 @@ fun AlbumDetailScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // BackButton row — own row, padding 12/16/0 (top/sides/bottom).
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -79,7 +77,6 @@ fun AlbumDetailScreen(
                 modifier = Modifier.clickable(onClick = onBack),
             )
         }
-        // Album Detail header block (spec).
         album?.let { a ->
             val residentCount = fullTrackList.count { it.isResident }
             val totalSec = fullTrackList.sumOf { (it.durationMs ?: 0L) / 1000L }
@@ -104,7 +101,7 @@ fun AlbumDetailScreen(
                     pullProgress = pullProgress.perTrack[t.id],
                     onTap = {
                         if (t.isResident) {
-                            // route through the AppRoot-hosted
+                            // Route through the AppRoot-hosted
                             // gate so the POST_NOTIFICATIONS rationale appears at most
                             // once per install. The gate may run this lambda
                             // immediately (already-shown / granted / pre-Android-13)

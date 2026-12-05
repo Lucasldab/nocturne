@@ -2,7 +2,7 @@
 #define NOCTURNE_NOCTURNED_DISKCHECK_H
 
 /*
- * diskcheck.h — TUNE-02 disk-margin probe (read-only).
+ * diskcheck.h — disk-margin probe (read-only).
  *
  * `nocturned diskcheck` reports two margins for the configured library
  * mount and exits non-zero when either is below DISKCHECK_MIN_MARGIN_BYTES
@@ -20,9 +20,6 @@
  *   - no DB writes, no manifest writes, no Syncthing config mutations
  *   - no rotation, no resolver pass
  *   - no single-writer lock acquisition (mirrors `nocturned doctor`)
- *
- * The 1 GiB threshold is the constant DISKCHECK_MIN_MARGIN_BYTES so the
- * acceptance rubric (Plan 08-04) cites the same number.
  */
 
 #include <stddef.h>
@@ -31,9 +28,8 @@
 /* Forward-declare so callers don't need to pull config.h into their TUs. */
 struct nocturne_config;
 
-/* TUNE-02 minimum margin: 1 GiB above cap AND above Syncthing floor.
- * Binary GiB (2^30 = 1073741824), as the rubric is phrased in "1 GB
- * binary" terms and matches the daemon's other byte-tracking code. */
+/* Minimum margin: 1 GiB above cap AND above Syncthing floor. Binary GiB
+ * (2^30 = 1073741824), matching the daemon's other byte-tracking code. */
 #define DISKCHECK_MIN_MARGIN_BYTES (1LL << 30)
 
 struct diskcheck_report {

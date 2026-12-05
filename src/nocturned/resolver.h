@@ -36,8 +36,7 @@ void manifest_free(struct manifest *m);
 
 /* Stable JSON emitter. Keys in fixed order; tracks sorted by sha256;
  * buckets sorted alphabetically per track; trailing newline. Used by
- * golden tests AND by plan 02-06's publisher. Returns 0 on success, -1
- * on write error. */
+ * the golden tests. Returns 0 on success, -1 on write error. */
 int manifest_emit_json(const struct manifest *m, FILE *f);
 
 #define RESOLVER_VERSION 1

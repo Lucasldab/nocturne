@@ -21,7 +21,7 @@ struct ingest_stats {
  * offset (ingest_offsets table), parse each line as JSON, dispatch to
  * the appropriate handler, persist the new offset.
  *
- *   db        — open daemon DB (Phase 7 schema, user_version >= 4).
+ *   db        — open daemon DB (user_version >= 4).
  *   meta_dir  — absolute path; missing or empty directory is fine
  *               (returns 0 with stats all zero).
  *   stats_out — caller-owned, filled with run counters. May be NULL.

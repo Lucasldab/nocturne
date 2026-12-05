@@ -64,7 +64,6 @@ static int write_manifest_to_db(struct nocturne_db *db, const struct manifest *m
     }
     sqlite3_finalize(ins);
 
-    /* Update manifest_meta. */
     sqlite3_stmt *meta = NULL;
     sqlite3_prepare_v2(raw,
         "INSERT INTO manifest_meta (key, value) VALUES (?, ?) "
@@ -72,12 +71,11 @@ static int write_manifest_to_db(struct nocturne_db *db, const struct manifest *m
         -1, &meta, NULL);
 
     char buf[64];
-    /* used_bytes */
     snprintf(buf, sizeof(buf), "%lld", m->used_bytes);
     sqlite3_bind_text(meta, 1, "used_bytes", -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(meta, 2, buf, -1, SQLITE_TRANSIENT);
     sqlite3_step(meta); sqlite3_reset(meta);
-    /* cap_bytes — required by publisher (02-06) so manifest.json carries it. */
+    /* cap_bytes — required by publisher so manifest.json carries it. */
     snprintf(buf, sizeof(buf), "%lld", m->cap_bytes);
     sqlite3_bind_text(meta, 1, "cap_bytes", -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(meta, 2, buf, -1, SQLITE_TRANSIENT);
@@ -87,11 +85,9 @@ static int write_manifest_to_db(struct nocturne_db *db, const struct manifest *m
     sqlite3_bind_text(meta, 1, "cap_effective_bytes", -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(meta, 2, buf, -1, SQLITE_TRANSIENT);
     sqlite3_step(meta); sqlite3_reset(meta);
-    /* cold_start */
     sqlite3_bind_text(meta, 1, "cold_start", -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(meta, 2, m->cold_start ? "1" : "0", -1, SQLITE_TRANSIENT);
     sqlite3_step(meta); sqlite3_reset(meta);
-    /* generated_at */
     sqlite3_bind_text(meta, 1, "generated_at", -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(meta, 2, m->generated_at_iso ? m->generated_at_iso : "",
                       -1, SQLITE_TRANSIENT);
@@ -109,8 +105,7 @@ int resolve_cmd_main(struct cli_args *args)
     if (!args) return NOCT_EXIT_USAGE;
 
     /* `--diff` is a read-only tuning view. It implies `--dry-run`
-     * (Plan 08-02 contract: never mutate manifest_current under --diff).
-     * Reject the combination explicitly so a future fat-finger
+     * (never mutate manifest_current under --diff). Reject the combination explicitly so a future fat-finger
      * `nocturned resolve --diff` does NOT silently rotate. */
     if (args->diff && !args->dry_run) {
         fprintf(stderr, "nocturned resolve: --diff requires --dry-run\n");
@@ -142,7 +137,6 @@ int resolve_cmd_main(struct cli_args *args)
             }
         }
     } else {
-        /* Existing exclusive-blocking path; unchanged from pre-08-02. */
         lock = lock_acquire(pidfile, &busy_pid);
         if (!lock) {
             if (errno == EWOULDBLOCK) {
@@ -217,9 +211,7 @@ int resolve_cmd_main(struct cli_args *args)
     }
 
     /* Nudge (NOT auto-invoke) — the rotate engine is a separate write
-     * subcommand the user runs explicitly after resolve. UI-priority
-     * pin: keyboard / min-keystrokes; the nudge tells the user the
-     * next step without forcing it. */
+     * subcommand the user runs explicitly after resolve. */
     if (!args->dry_run) {
         fprintf(stderr,
             "note: run `nocturned rotate` to apply the manifest to disk\n");

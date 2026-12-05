@@ -1,10 +1,10 @@
 /*
  * paths.c — XDG-aware path resolution for nocturned.
  *
- * Three pinned paths the daemon owns:
- *   - DB file       (XDG_DATA_HOME)
- *   - PID lockfile  (XDG_CACHE_HOME)
- *   - config.toml   (XDG_CONFIG_HOME)
+ * Pinned paths the daemon owns:
+ *   - DB file              (XDG_DATA_HOME)
+ *   - PID / watch lockfile (XDG_CACHE_HOME)
+ *   - config.toml          (XDG_CONFIG_HOME)
  *
  * Buffers are static (per-process); callers must not free.
  */

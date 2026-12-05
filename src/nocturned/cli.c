@@ -186,15 +186,10 @@ enum nocturned_subcommand cli_parse(int argc, char **argv, struct cli_args *out)
     }
     if (!out || argc < 1) return CMD_NONE;
 
-    /* Scan options across the entire argv; subcommand string is taken as the
-     * first non-option argument. POSIX-style: stop at first non-option, then
-     * resume after it for any trailing options. */
+    /* Flags may appear anywhere: GNU getopt_long permutes argv, so once it
+     * returns -1 the subcommand is the first non-option at optind. */
     int c;
-    int seen_subcmd = 0;
     optind = 1;
-    /* Allow "+" leading to stop at first non-option, but we want flags
-     * anywhere — use the default GNU permutation. The subcommand will fall
-     * out of optind once getopt_long returns -1. */
     while ((c = getopt_long(argc, argv, "hVc:o:", long_opts, NULL)) != -1) {
         switch (c) {
         case 'h': out->cmd = CMD_HELP;    return CMD_HELP;
@@ -221,7 +216,6 @@ enum nocturned_subcommand cli_parse(int argc, char **argv, struct cli_args *out)
             out->cmd = CMD_NONE;
             return CMD_NONE;
         }
-        (void) seen_subcmd;
     }
 
     if (optind >= argc) {

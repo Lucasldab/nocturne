@@ -5,13 +5,12 @@
  * Hand-rolled XML (fprintf) — output shape is fixed and tested for
  * byte-equality across runs. No xmllib dep.
  *
- * Threat anchors:
- *   T-03-04-01: pure function, deterministic output, byte-stable.
- *   T-03-04-02: hostname-leak prevention via opaque defaults.
- *   T-03-04-03: globalAnnounceEnabled=false / relaysEnabled=false
- *               hardcoded.
- *   T-03-04-04: <versioning type="none"/> hardcoded on sync-files.
- *   T-03-04-05: --apply only PUTs the two managed folder IDs.
+ * Invariants:
+ *   - pure function, deterministic output, byte-stable.
+ *   - hostname-leak prevention via opaque defaults.
+ *   - globalAnnounceEnabled=false / relaysEnabled=false hardcoded.
+ *   - <versioning type="none"/> hardcoded on sync-files.
+ *   - --apply only PUTs the two managed folder IDs.
  */
 
 #define _GNU_SOURCE
@@ -31,9 +30,9 @@ static const char *cfg_str_or(const char *v, const char *fallback)
 }
 
 /* Privacy invariants block — same on both sides.
- *   globalAnnounceEnabled=false  (Pitfall 20 / SYNC-05)
+ *   globalAnnounceEnabled=false  (no hostname/identity leak)
  *   localAnnounceEnabled=true    (LAN-only discovery is fine)
- *   relaysEnabled=false          (Pitfall 20 / SYNC-05)
+ *   relaysEnabled=false          (no hostname/identity leak)
  *   natEnabled=false             (defense-in-depth on global discovery) */
 static int emit_options(FILE *out)
 {
@@ -93,7 +92,6 @@ int sync_config_emit(enum sync_config_side side,
     const char *desktop_id   = cfg->syncthing_desktop_device_id;
     const char *phone_id     = cfg->syncthing_phone_device_id;
 
-    /* Library root → desktop sync-files path. */
     char desktop_files_path[1024];
     snprintf(desktop_files_path, sizeof(desktop_files_path),
              "%s/resident", cfg_str_or(cfg->library_root,
@@ -165,7 +163,7 @@ static char *build_folder_json(const char *id, const char *label,
     /* Syncthing 2.0 expects empty-string ("") to mean "no versioning";
      * the value "none" returns 500. The XML form (<versioning type="none">)
      * IS accepted by config.xml parsing — the discrepancy is REST-API
-     * specific. Discovered during plan 03-06 integration test. */
+     * specific. */
     json_t *versioning = json_object();
     json_object_set_new(versioning, "type", json_string(""));
     json_object_set_new(root, "versioning", versioning);

@@ -2,8 +2,8 @@
 #define NOCTURNE_NOCTURNED_SYNCTHING_API_H
 
 /* The ONLY outbound network surface in nocturned. Hardcoded to speak
- * https://127.0.0.1:<port> (loopback). CROSS-03 audit (plan 03-07)
- * verifies this invariant at five layers (ldd, nm, source, strace,
+ * https://127.0.0.1:<port> (loopback). tests/test_no_network.sh
+ * verifies this invariant at several layers (ldd, nm, source, strace,
  * strings). */
 
 #include <stddef.h>
@@ -37,8 +37,7 @@ int syncthing_rescan(const char *folder_id);
 
 /* PUT https://127.0.0.1:<port>/rest/config/folders/<folder_id> with the
  * given JSON body. Same loopback enforcement as syncthing_rescan, same
- * graceful failure semantics. Used by `nocturned sync-config --apply`
- * (plan 03-04).
+ * graceful failure semantics. Used by `nocturned sync-config --apply`.
  *
  * Returns 0 / 1 / -1 — same convention as syncthing_rescan. */
 int syncthing_put_folder_config(const char *folder_id,

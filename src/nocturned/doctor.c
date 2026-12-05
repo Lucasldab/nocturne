@@ -1,11 +1,10 @@
 /*
- * doctor.c — DAEMON-05 health report.
+ * doctor.c — health report.
  *
  * Pure data collection: doctor_collect populates a struct doctor_report
  * by querying the DB, statvfs'ing the library mount, reading /proc, and
  * probing the lockfile state. The two `_print_` functions render that
- * struct as text or JSON. Hand-rolled JSON to avoid pulling jansson into
- * this plan (jansson ships with publisher in 02-06).
+ * struct as text or hand-rolled JSON.
  *
  * Lock policy: doctor itself is read-only and does NOT acquire the
  * single-writer lock — it must run while `nocturned watch` is holding
@@ -164,8 +163,6 @@ static long parse_iso_utc(const char *iso)
 
 static size_t count_dirs(const char *root)
 {
-    extern long long watch_now_ms_monotonic(void);  /* unused, just to silence */
-    (void) watch_now_ms_monotonic;
     DIR *d = opendir(root);
     if (!d) return 0;
     size_t n = 1;

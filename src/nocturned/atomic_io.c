@@ -1,7 +1,7 @@
 /*
  * atomic_io.c — POSIX atomic write-rename for catalog.json + manifest.json.
  *
- * Pitfall 19 mitigation: readers must see the previous canonical file OR
+ * Readers must see the previous canonical file OR
  * the next canonical file, never a partial. The standard recipe is:
  *   1. open `<path>.tmp.<pid>` in the same directory (same FS for rename).
  *   2. write all bytes (loop on partial writes).

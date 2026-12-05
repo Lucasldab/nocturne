@@ -1,9 +1,9 @@
 /*
  * watch_cmd.c — `nocturned watch <library>` argv handler.
  *
- * Acquires the single-writer PID lock for the lifetime of the watch loop;
- * a second `watch` (or `scan`/`resolve`/`publish`) attempt while this
- * holds returns NOCT_EXIT_LOCK_BUSY.
+ * Holds the watcher-instance lock for the lifetime of the watch loop; a
+ * second `watch` while this holds returns NOCT_EXIT_LOCK_BUSY. The
+ * single-writer DB lock is only taken around each scan (see below).
  *
  * Exit codes:
  *   0  graceful shutdown (SIGTERM / SIGINT received).

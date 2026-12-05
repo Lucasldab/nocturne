@@ -1,5 +1,5 @@
 /*
- * ingest.c — Phase 7 desktop ingester engine.
+ * ingest.c — desktop ingester engine.
  *
  * Consumes per-device JSONL streams from the metadata sync folder:
  *
@@ -10,12 +10,12 @@
  * For each file: look up the persisted byte offset in `ingest_offsets`,
  * jsonl_open at that offset, jansson-parse each line, dispatch to a
  * handler (plays / likes / pins), persist the new offset. Re-running on
- * the same input set is a no-op via the offset table (INGEST-02).
+ * the same input set is a no-op via the offset table.
  *
  * Likes / pins use last-writer-wins per `(unit, id)` keyed on max `ts`;
  * SQL is `INSERT ... ON CONFLICT DO UPDATE WHERE excluded.ts >= existing.ts`
  * so out-of-order replay (older event arriving after newer) converges
- * deterministically (INGEST-03). The `>=` (not `>`) means same-ts
+ * deterministically. The `>=` (not `>`) means same-ts
  * collisions are also deterministic — last writer wins by file glob
  * order, but the resolved state is invariant under reordering of equal-ts
  * events.
@@ -32,7 +32,7 @@
  *
  * APPEND-ONLY INVARIANT: source JSONL files are opened by the jsonl
  * module with O_RDONLY only. ingest.c never opens them directly — only
- * via jsonl_open. Verified by CROSS-03 source grep.
+ * via jsonl_open. Checked by the source grep in tests/test_no_network.sh.
  */
 
 #define _GNU_SOURCE
@@ -59,8 +59,8 @@
 
 /* === plausible-ts gate ==================================================
  *
- * Per the locked Phase 7 contract: timestamps are unix-ms, valid range is
- * 2020-01-01 inclusive to one day in the future (clock-skew tolerance). */
+ * Timestamps are unix-ms; the valid range is 2020-01-01 inclusive to one
+ * day in the future (clock-skew tolerance). */
 
 #define INGEST_TS_MIN_MS  1577836800000LL  /* 2020-01-01T00:00:00Z */
 
@@ -223,7 +223,6 @@ static int upsert_offset(struct nocturne_db *db, const char *relpath,
 static char *src_from_relpath(const char *relpath)
 {
     if (!relpath) return NULL;
-    /* Find last '/'. */
     const char *base = strrchr(relpath, '/');
     base = base ? base + 1 : relpath;
     /* Strip ".jsonl" suffix if present. */
@@ -269,16 +268,12 @@ static int handle_play(json_t *root, const char *src_relpath,
     json_t *jkind  = json_object_get(root, "kind");
     json_t *jtrack = json_object_get(root, "track");
     json_t *jpms   = json_object_get(root, "played_ms");
-    json_t *jdms   = json_object_get(root, "duration_ms");
 
     if (!json_is_integer(jv) || json_integer_value(jv) != 1) return 1;
     if (!json_is_integer(jts)) return 1;
     if (!json_is_string(jkind)) return 1;
     if (!json_is_string(jtrack)) return 1;
     if (!json_is_integer(jpms)) return 1;
-    /* duration_ms is required by spec but tolerated as int or absent
-     * during early Phase 6 dev. We only use it if present. */
-    (void) jdms;
 
     long long ts = json_integer_value(jts);
     if (!ts_plausible(ts)) return 1;
@@ -307,9 +302,6 @@ static int handle_play(json_t *root, const char *src_relpath,
         free(src);
         return -1;
     }
-    /* Bind order matches SQL_INSERT_PLAY (with ?2 referenced twice for
-     * the strftime computation): 1=sha256, 2=ts, 3=played_ms, 4=is_skip,
-     * 5=src, 6=event_kind, 7=source_path. */
     sqlite3_bind_text (g_cache.insert_play, 1, track, -1, SQLITE_TRANSIENT);
     sqlite3_bind_int64(g_cache.insert_play, 2, ts);
     sqlite3_bind_int64(g_cache.insert_play, 3, played_ms);
@@ -609,7 +601,7 @@ static int ingest_one_file(struct nocturne_db *db, const char *meta_dir,
 
     long long old_offset = lookup_offset(db, relpath);
 
-    /* RACE-05: if the file was truncated (phone reinstall / Syncthing
+    /* If the file was truncated (phone reinstall / Syncthing
      * conflict resolution), the persisted offset overshoots the new
      * file size.  lseek past EOF succeeds silently, so every subsequent
      * read returns 0 bytes and the offset is never advanced — new events
@@ -668,7 +660,7 @@ static int ingest_one_file(struct nocturne_db *db, const char *meta_dir,
         }
         linenum++;
 
-        /* Empty line is allowed (per locked spec): skip silently. */
+        /* Empty lines are allowed: skip silently. */
         if (llen == 0) continue;
 
         json_error_t jerr;
@@ -795,10 +787,6 @@ int ingest_run(struct nocturne_db *db, const char *meta_dir,
 
     if (ensure_cache_for(db) != 0) return -1;
 
-    /* Three glob patterns per locked decisions (PLAN.md):
-     *   stats/phone-*.jsonl     (under stats/)
-     *   likes-phone-*.jsonl     (top-level)
-     *   pins-phone-*.jsonl      (top-level) */
     int rc = 0;
     if (run_glob(db, meta_dir, "stats/phone-*.jsonl",   KIND_STATS,   stats, dry_run) < 0) rc = -1;
     if (run_glob(db, meta_dir, "likes-phone-*.jsonl",   KIND_LIKES,   stats, dry_run) < 0) rc = -1;

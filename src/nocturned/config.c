@@ -1,8 +1,7 @@
 /*
  * config.c — minimal INI/TOML-subset parser for nocturne config.toml.
  *
- * Pre-approved deviation from plan 02-05: we vendor a hand-rolled parser
- * instead of toml-c. We only need:
+ * Hand-rolled rather than toml-c because we only need:
  *   - Top-level [section] headers.
  *   - Nested [buckets.<name>] subsections (the dot-path becomes a flat key).
  *   - key = value lines with: integer, float, double-quoted string.
@@ -12,7 +11,7 @@
  * Anything fancier (arrays, inline tables, multi-line strings, datetime)
  * we don't use, so we don't parse.
  *
- * Defaults (when file is missing) describe the six canonical buckets the
+ * Defaults (when file is missing) describe the canonical buckets the
  * resolver consumes; users override via the example config.
  */
 
@@ -133,8 +132,8 @@ static int parse_ll(const char *s, long long *out)
     errno = 0;
     long long v = strtoll(s, &end, 10);
     if (errno || end == s) return -1;
-    while (end && *end && isspace((unsigned char) *end)) end++;
-    if (end && *end != '\0') return -1;
+    while (*end && isspace((unsigned char) *end)) end++;
+    if (*end != '\0') return -1;
     *out = v;
     return 0;
 }
@@ -146,8 +145,8 @@ static int parse_dbl(const char *s, double *out)
     errno = 0;
     double v = strtod(s, &end);
     if (errno || end == s) return -1;
-    while (end && *end && isspace((unsigned char) *end)) end++;
-    if (end && *end != '\0') return -1;
+    while (*end && isspace((unsigned char) *end)) end++;
+    if (*end != '\0') return -1;
     *out = v;
     return 0;
 }
@@ -227,59 +226,59 @@ static int apply_kv(struct nocturne_config *c,
     if (!strcmp(section, "library")) {
         if (!strcmp(key, "path")) {
             free(c->library_root);
-            c->library_root = as_str ? as_str : NULL;
+            c->library_root = as_str;
             if (!as_str) goto fail;
             return 0;
         }
     } else if (!strcmp(section, "sync_meta")) {
         if (!strcmp(key, "path")) {
             free(c->sync_meta_root);
-            c->sync_meta_root = as_str ? as_str : NULL;
+            c->sync_meta_root = as_str;
             if (!as_str) goto fail;
             return 0;
         }
     } else if (!strcmp(section, "download")) {
         if (!strcmp(key, "flacget_path")) {
             free(c->flacget_path);
-            c->flacget_path = as_str ? as_str : NULL;
+            c->flacget_path = as_str;
             if (!as_str) goto fail;
             return 0;
         }
     } else if (!strcmp(section, "syncthing")) {
         if (!strcmp(key, "desktop_name")) {
             free(c->syncthing_desktop_name);
-            c->syncthing_desktop_name = as_str ? as_str : NULL;
+            c->syncthing_desktop_name = as_str;
             if (!as_str) goto fail;
             return 0;
         }
         if (!strcmp(key, "phone_name")) {
             free(c->syncthing_phone_name);
-            c->syncthing_phone_name = as_str ? as_str : NULL;
+            c->syncthing_phone_name = as_str;
             if (!as_str) goto fail;
             return 0;
         }
         if (!strcmp(key, "desktop_device_id")) {
             free(c->syncthing_desktop_device_id);
-            c->syncthing_desktop_device_id = as_str ? as_str : NULL;
+            c->syncthing_desktop_device_id = as_str;
             if (!as_str) goto fail;
             return 0;
         }
         if (!strcmp(key, "phone_device_id")) {
             free(c->syncthing_phone_device_id);
-            c->syncthing_phone_device_id = as_str ? as_str : NULL;
+            c->syncthing_phone_device_id = as_str;
             if (!as_str) goto fail;
             return 0;
         }
     } else if (!strcmp(section, "syncthing.phone")) {
         if (!strcmp(key, "sync_files_path")) {
             free(c->syncthing_phone_sync_files);
-            c->syncthing_phone_sync_files = as_str ? as_str : NULL;
+            c->syncthing_phone_sync_files = as_str;
             if (!as_str) goto fail;
             return 0;
         }
         if (!strcmp(key, "sync_meta_path")) {
             free(c->syncthing_phone_sync_meta);
-            c->syncthing_phone_sync_meta = as_str ? as_str : NULL;
+            c->syncthing_phone_sync_meta = as_str;
             if (!as_str) goto fail;
             return 0;
         }
@@ -318,7 +317,7 @@ static int apply_kv(struct nocturne_config *c,
         }
         if (!strcmp(key, "format")) {
             free(c->transcode_format);
-            c->transcode_format = as_str ? as_str : NULL;
+            c->transcode_format = as_str;
             if (!as_str) goto fail;
             return 0;
         }
@@ -340,7 +339,7 @@ static int apply_kv(struct nocturne_config *c,
     } else if (!strcmp(section, "discover")) {
         if (!strcmp(key, "exclude_album_substrings")) {
             free(c->discover_exclude_album_substrings);
-            c->discover_exclude_album_substrings = as_str ? as_str : NULL;
+            c->discover_exclude_album_substrings = as_str;
             if (!as_str) goto fail;
             return 0;
         }
@@ -354,13 +353,13 @@ static int apply_kv(struct nocturne_config *c,
     } else if (!strcmp(section, "listenbrainz")) {
         if (!strcmp(key, "username")) {
             free(c->listenbrainz_username);
-            c->listenbrainz_username = as_str ? as_str : NULL;
+            c->listenbrainz_username = as_str;
             if (!as_str) goto fail;
             return 0;
         }
         if (!strcmp(key, "user_token")) {
             free(c->listenbrainz_user_token);
-            c->listenbrainz_user_token = as_str ? as_str : NULL;
+            c->listenbrainz_user_token = as_str;
             if (!as_str) goto fail;
             return 0;
         }
@@ -370,7 +369,6 @@ static int apply_kv(struct nocturne_config *c,
         if (!b) goto fail;
         if (!strcmp(key, "count")) {
             if (!have_ll) goto fail;
-            /* Clamp at 1e6 (T-02-05-05 mitigation). */
             if (as_ll < 0) as_ll = 0;
             if (as_ll > 1000000) as_ll = 1000000;
             b->count = (int) as_ll;

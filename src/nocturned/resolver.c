@@ -12,15 +12,15 @@
  *                              seed); lowest `count` ranks win
  *   manual_pins (priority 10)  pins.unit='track'/'album'
  *
- * Set-union dedup (RESOLVE-04): a sha256 reached via multiple buckets is
+ * Set-union dedup: a sha256 reached via multiple buckets is
  * counted ONCE toward the cap; its `buckets` array lists every contributing
  * bucket name.
  *
- * Cap (RESOLVE-03): cap_effective_bytes = cap_bytes * effective_ratio.
+ * Cap: cap_effective_bytes = cap_bytes * effective_ratio.
  * Sort candidates by (priority DESC, sha256 ASC). Admit greedily while sum
  * stays under cap_effective_bytes.
  *
- * Hysteresis (RESOLVE-05): consult manifest_current for the previous
+ * Hysteresis: consult manifest_current for the previous
  * resident set. A track currently IN gets a 10% size discount before the
  * cap check; a track currently OUT gets a 10% size surcharge. Stable
  * across small score perturbations.
@@ -32,10 +32,10 @@
  * A timed rest ends once its `until` passes. Pins obey the same rule;
  * ingest clears the override when the user pins the track again.
  *
- * Cold-start (RESOLVE-06): when phone plays < cold_start_play_threshold,
+ * Cold-start: when phone plays < cold_start_play_threshold,
  * only recent_adds + exploration contribute. Manifest still non-empty.
  *
- * Determinism (RESOLVE-01): generated_at_iso is derived from sha256 of the
+ * Determinism: generated_at_iso is derived from sha256 of the
  * sorted resident sha256 list (prefix "deterministic-" + 12 hex chars).
  * No wall-clock anywhere in this module.
  */
@@ -160,19 +160,14 @@ static int run_bucket_select(struct sqlite3 *raw, const char *sql,
 {
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(raw, sql, -1, &st, NULL) != SQLITE_OK) return -1;
-    /* Buckets that take a window_days bind it as ?1 (epoch seconds cutoff)
-     * and a count limit as ?2. We bind both unconditionally; queries that
-     * don't reference them ignore. */
+    /* ?1 is the window cutoff (epoch seconds, 0 = no window) and ?2 the
+     * count limit; bind only as many as the statement declares. */
     long now = (long) time(NULL);
     long cutoff = bc->window_days > 0 ? now - bc->window_days * 86400L : 0;
-    /* Find ? placeholders by index — bind index 1 = cutoff, 2 = count, 3 = count again
-     * for the queries that need both. We don't introspect; instead each bucket SQL
-     * was written with a known number of placeholders. Use sqlite3_bind_parameter_count. */
     int nparams = sqlite3_bind_parameter_count(st);
     int idx = 1;
     if (nparams >= idx) sqlite3_bind_int64(st, idx++, (long long) cutoff);
     if (nparams >= idx) sqlite3_bind_int(st, idx++, bc->count);
-    /* Some queries need count twice (for sub-LIMIT); fall through. */
 
     int rc = 0;
     while (sqlite3_step(st) == SQLITE_ROW) {
@@ -297,7 +292,6 @@ static int cmp_ranked(const void *a, const void *b)
 
 static unsigned long iso_week_seed(void)
 {
-    /* time_t → struct tm in UTC → ISO-8601 year/week. */
     time_t now = time(NULL);
     struct tm tm; gmtime_r(&now, &tm);
     char buf[32];
@@ -422,7 +416,6 @@ int resolver_run(struct nocturne_db *db,
     struct sqlite3 *raw = db_handle(db);
     if (!raw) return -1;
 
-    /* Cold-start detection. */
     int cold = !has_min_phone_plays(raw, cfg->cold_start_play_threshold);
     out->cold_start = cold;
 
@@ -522,12 +515,11 @@ int resolver_run(struct nocturne_db *db,
     struct prev_set prev = {0};
     prev_set_load(raw, &prev);
 
-    /* Sort candidates by (priority DESC, sha256 ASC). */
     qsort(s.items, s.count, sizeof(*s.items), cmp_cand_priority);
 
     /* Walk admission with hysteresis-adjusted size. */
     long long used = 0;
-    /* First pass to allocate result; we know upper bound = s.count. */
+    /* At most every candidate is admitted. */
     out->resident = calloc(s.count, sizeof(*out->resident));
     out->resident_n = 0;
     if (!out->resident && s.count > 0) {
@@ -545,12 +537,11 @@ int resolver_run(struct nocturne_db *db,
         }
         if (used + effective_size > out->cap_effective_bytes) {
             /* manual_pins always go through (priority 10) — pins are by
-             * design allowed to push past the cap edge per CONTEXT. */
+             * design allowed to push past the cap edge. */
             if (c->priority < 10) continue;
         }
         used += c->size_bytes;  /* charge actual size, not adjusted */
 
-        /* Materialise into manifest_track. */
         struct manifest_track *mt = &out->resident[out->resident_n++];
         mt->sha256 = strdup(c->sha256);
         mt->size_bytes = c->size_bytes;

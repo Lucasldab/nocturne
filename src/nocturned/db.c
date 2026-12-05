@@ -9,7 +9,7 @@
  *
  * On db_close():
  *   - PRAGMA wal_checkpoint(TRUNCATE) so the WAL doesn't grow without bound
- *     across daemon restarts (Pitfall 6 from research/PITFALLS.md).
+ *     across daemon restarts.
  *   - sqlite3_close_v2 releases finalised statements lazily; callers are
  *     expected to finalise their own prepared statements before close.
  */
@@ -157,11 +157,8 @@ void db_close(struct nocturne_db *db)
     if (!db) return;
     /* Fire finalize hooks before closing the underlying handle so modules
      * can sqlite3_finalize their cached statements. */
-    for (size_t i = 0; i < db->finalize_count; i++) {
-        if (db->finalize_hooks[i].fn) {
-            db->finalize_hooks[i].fn(db->finalize_hooks[i].ud);
-        }
-    }
+    for (size_t i = 0; i < db->finalize_count; i++)
+        db->finalize_hooks[i].fn(db->finalize_hooks[i].ud);
     db->finalize_count = 0;
     if (db->handle) {
         /* Best-effort checkpoint to keep WAL bounded. Errors here aren't

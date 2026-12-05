@@ -1,13 +1,7 @@
 /*
- * main.c — nocturned entry point.
+ * main.c — nocturned entry point: subcommand dispatch.
  *
- * This plan (02-01) lands the subcommand routing skeleton. Real handlers
- * arrive in plans 02-02 (scan), 02-03 (watch), 02-04 (doctor), 02-05
- * (resolve), 02-06 (publish), and 07-02 (ingest — replaces the Phase
- * 2/3 stub). The PID lockfile is wired here for write subcommands so
- * DAEMON-04 lands with this plan.
- *
- * Lock policy:
+ * Each handler owns its lock acquisition. Lock policy:
  *   - scan / watch / resolve / publish / ingest: take exclusive lock,
  *     write subcommands.
  *   - doctor: read-only, skip lock so it works while a long watch is
@@ -21,7 +15,6 @@
 
 #include "cli.h"
 
-/* Forward decls for subcommand handlers extracted into their own .c files. */
 int scan_cmd_main(struct cli_args *args);
 int watch_cmd_main(struct cli_args *args);
 int doctor_cmd_main(struct cli_args *args);
@@ -41,19 +34,6 @@ int discover_cmd_main(struct cli_args *args);
 int unsync_cmd_main(struct cli_args *args);
 int delete_cmd_main(struct cli_args *args);
 int download_cmd_main(struct cli_args *args);
-
-/* Each subcommand handler owns its own lock acquisition (scan_cmd.c,
- * watch_cmd.c, resolve_cmd.c, publish_cmd.c). main.c is now pure dispatch. */
-
-/* scan handler now lives in scan_cmd.c; main.c just dispatches. */
-
-/* watch handler now lives in watch_cmd.c; main.c just dispatches. */
-
-/* resolve handler now lives in resolve_cmd.c; main.c just dispatches. */
-
-/* publish handler now lives in publish_cmd.c; main.c just dispatches. */
-
-/* doctor handler now lives in doctor_cmd.c; main.c just dispatches. */
 
 int main(int argc, char **argv)
 {

@@ -1,7 +1,7 @@
 /*
  * scan_cmd.c — `nocturned scan <library>` argv handler.
  *
- * Acquires the single-writer lock from 02-01, opens the daemon DB, runs
+ * Acquires the single-writer lock, opens the daemon DB, runs
  * scan_run, prints a one-line stats summary. Exit codes:
  *
  *   0 — full success.

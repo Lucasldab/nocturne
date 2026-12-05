@@ -8,7 +8,7 @@
  * Exit codes:
  *   0 — picked at least 1 track
  *   1 — picked 0 (empty library / no candidates) — non-fatal
- *   3 — hard error (lock busy → exit 4 actually, db open failed, run -1)
+ *   3 — hard error (db open / config load failed, run -1)
  *   4 — lock busy
  */
 
@@ -33,8 +33,6 @@ static void err_to_stderr(const char *msg, void *ud)
 
 int discover_cmd_main(struct cli_args *args)
 {
-    (void) args;
-
     const char *pidfile = paths_pidfile();
     int busy_pid = 0;
     struct nocturne_lock *lock = lock_acquire(pidfile, &busy_pid);

@@ -1,7 +1,7 @@
 /*
  * lock.c — PID lockfile via flock(2).
  *
- * Single-writer discipline (DAEMON-04): every write subcommand acquires
+ * Single-writer discipline: every write subcommand acquires
  * this lock before touching the DB. The pidfile lives at
  * paths_pidfile() (XDG_CACHE_HOME/nocturne/nocturned.pid) and contains
  * the holder's pid as ASCII so a second-instance error message can show

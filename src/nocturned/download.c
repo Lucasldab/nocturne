@@ -192,19 +192,6 @@ static int load_terminal_ids(const char *meta_dir, struct idset *out)
  * sits in staging/skipped/ rather than the library. See flacget's docstring. */
 #define FLACGET_RC_NOT_FILED 3
 
-/* === exec flacget ========================================================
- *
- * fork/exec wrapper. Returns the child's exit status (0 on success), or
- * -1 if the fork itself failed or the child was killed by a signal.
- *
- * Stdin is /dev/null. Stdout + stderr are inherited so the daemon's log
- * captures the wrapper's progress output verbatim — same UX as running
- * flacget interactively.
- *
- * flacget explains its outcome in FLACGET_RESULT_FILE ({"ok","reason","msg"});
- * its `msg` is copied to `msg_out` (empty when absent or unreadable, and the
- * caller falls back to its own wording). The file lives in $TMPDIR, never in
- * meta_dir, which Syncthing shares with the phone. */
 /* Copy `src` into `dst` (cap bytes incl. NUL) without splitting a UTF-8
  * sequence: jansson rejects invalid UTF-8, and a cut mid-character would
  * make status_append drop the msg — and with it the fallback wording. */
@@ -230,6 +217,19 @@ static void read_result_msg(const char *path, char *msg_out, size_t msg_cap)
     json_decref(root);
 }
 
+/* === exec flacget ========================================================
+ *
+ * fork/exec wrapper. Returns the child's exit status (0 on success), or
+ * -1 if the fork itself failed or the child was killed by a signal.
+ *
+ * Stdin is /dev/null. Stdout + stderr are inherited so the daemon's log
+ * captures the wrapper's progress output verbatim — same UX as running
+ * flacget interactively.
+ *
+ * flacget explains its outcome in FLACGET_RESULT_FILE ({"ok","reason","msg"});
+ * its `msg` is copied to `msg_out` (empty when absent or unreadable, and the
+ * caller falls back to its own wording). The file lives in $TMPDIR, never in
+ * meta_dir, which Syncthing shares with the phone. */
 static int run_flacget(const char *flacget_path, const char *query,
                        char *msg_out, size_t msg_cap)
 {

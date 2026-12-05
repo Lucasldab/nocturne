@@ -16,9 +16,8 @@ struct jsonl_reader;
  * open(2) failure (errno set). The reader owns the fd; caller must
  * jsonl_close() to release.
  *
- * Per the locked append-only invariant (Phase 7 D-XX): this opens with
- * O_RDONLY only — never O_RDWR / O_WRONLY. The CROSS-03 source-grep
- * audit asserts this.
+ * Append-only invariant: this opens with O_RDONLY only — never O_RDWR /
+ * O_WRONLY. The source grep in tests/test_no_network.sh asserts this.
  */
 struct jsonl_reader *jsonl_open(const char *path, off_t start_offset);
 

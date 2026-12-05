@@ -1,5 +1,5 @@
 /*
- * why_cmd.c — `nocturned why <track-id>` (TUNE-03 daemon CLI).
+ * why_cmd.c — `nocturned why <track-id>`.
  *
  * Read-only: looks up a resident track in <sync_meta>/manifest.json (the
  * authoritative source — what the phone consumes via Syncthing) and
@@ -9,12 +9,11 @@
  * lets `nocturned why` coexist with a long-running `nocturned watch` —
  * it must work mid-watch or it's useless during real tuning sessions.
  *
- * Anti-pattern (do NOT do): if manifest.json is missing, exit 1 with a
- * pointer at `nocturned publish`. We never silently fall back to a
- * fresh in-process resolve — that would take the writer lock and
- * contradict the read-only contract (Plan 08-01 Anti-pattern, Pitfall 1).
+ * If manifest.json is missing, exit 1 with a pointer at `nocturned
+ * publish`. Never fall back to a fresh in-process resolve — that would
+ * take the writer lock and contradict the read-only contract.
  *
- * Divergence warning (Pitfall 2): when manifest.json exists at the
+ * Divergence warning: when manifest.json exists at the
  * default path AND a `manifest_current` row exists in SQLite for the
  * matched id with a different buckets_csv, print a stderr warning
  * naming both sources — the user is told which one we used. Skipped
@@ -49,8 +48,8 @@
 #define WHY_FULL_HEX   64
 
 /* Validate that `s` is non-NULL, length-bounded, and pure lowercase hex.
- * Caller is expected to have lower-cased input already; we tolerate
- * mixed-case and lowercase-in-place via *out_normalised. Returns:
+ * Mixed case is accepted; the lower-cased copy goes to *out_normalised.
+ * Returns:
  *   0  ok (writes lower-case copy to out_normalised; caller frees)
  *   1  too short (< WHY_MIN_PREFIX chars)
  *   2  too long  (> WHY_FULL_HEX chars)
@@ -120,13 +119,10 @@ static char *buckets_csv_from_array(json_t *arr)
     return buf;
 }
 
-/* Look up `id_or_prefix` (already lowercase, hex-validated) in
- * SQLite's `manifest_current` table. Returns:
+/* Look up the full `id` in SQLite's `manifest_current` table. Returns:
  *   1  found (writes csv to *out_csv; caller frees)
  *   0  not found
- *  -1  any error (DB unavailable, prepare failed, etc.)
- * The current implementation only consults exact-id matches because
- * divergence-warning is a best-effort niceness, not a correctness gate. */
+ *  -1  any error (DB unavailable, prepare failed, etc.) */
 static int lookup_manifest_current_csv(const char *id, char **out_csv)
 {
     *out_csv = NULL;
@@ -273,7 +269,6 @@ int why_cmd_main(struct cli_args *args)
         json_t *jid = json_object_get(ent, "id");
         if (!json_is_string(jid)) continue;
         const char *id = json_string_value(jid);
-        if (!id) continue;
 
         size_t id_len = strlen(id);
         int hit = 0;

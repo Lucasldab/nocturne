@@ -1,5 +1,5 @@
 /*
- * diskcheck.c — TUNE-02 disk-margin probe data collection + renderers.
+ * diskcheck.c — disk-margin probe data collection + renderers.
  *
  * Pure data collection: diskcheck_collect populates a struct
  * diskcheck_report by statvfs'ing the library mount and parsing the
@@ -8,19 +8,13 @@
  * text or single-line JSON.
  *
  * No outbound network surface here — the REST-client machinery lives
- * in syncthing_api.c (CROSS-03 invariant: only that file links the
- * loopback request library).
+ * in syncthing_api.c (only that file links the loopback request library).
  * No DB connection; no lock acquisition; no manifest writes.
  *
  * Unit conversion follows Syncthing's own SI base-1000 multipliers as
  * documented at docs.syncthing.net/users/config.html#min-disk-free —
  * matches the numbers shown in Syncthing's GUI verbatim. The "%" unit
  * is the only one that depends on volume size (% of total).
- *
- * Threat anchors (see plan 08-03 <threat_model>):
- *   T-08-12 Malformed options JSON → return -1 → caller degrades
- *   T-08-14 Pathological options body → caller buffer-bound, parse-bound
- *   T-08-17 Read-only contract  → no lock, no DB, verified by grep
  */
 
 #define _GNU_SOURCE
@@ -140,9 +134,6 @@ int diskcheck_collect(const struct nocturne_config *cfg,
     r->margin_above_cap = LLONG_MIN;
     r->margin_above_floor = LLONG_MIN;
     r->min_margin_required = DISKCHECK_MIN_MARGIN_BYTES;
-    r->cap_safe = 0;
-    r->floor_safe = 0;
-    r->degraded = 0;
 
     if (cfg->library_root) {
         r->library_root = strdup(cfg->library_root);
@@ -216,8 +207,6 @@ static const char *fmt_gib(long long bytes, char *buf, size_t cap)
     }
     /* Binary GiB so 12 GiB cap displays as "12.0 GiB" not 12.88. */
     double gib = (double) bytes / (double)(1LL << 30);
-    /* Avoid -0.0 for visual cleanliness. */
-    if (gib > -0.05 && gib < 0.0) gib = 0.0;
     snprintf(buf, cap, "%.1f GiB", gib);
     return buf;
 }

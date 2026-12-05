@@ -1,26 +1,24 @@
 /*
  * syncthing_api.c — libcurl wrapper, scoped strictly to https://127.0.0.1.
  *
- * The ONLY file in src/nocturned/ that links against libcurl. CROSS-03
- * audit (plan 03-07) layer 3 enforces this invariant at source-grep time.
+ * The ONLY file in src/nocturned/ that links against libcurl;
+ * tests/test_no_network.sh enforces this at source-grep time.
  *
  * Loopback is enforced at THREE layers:
  *   1. Parse time (syncthing_get_config rejects non-loopback addresses
  *      in config.xml)
  *   2. URL build time (request helpers assert g_host before perform)
- *   3. Audit time (plan 03-07's tests/test_no_network.sh strace + strings)
+ *   3. Audit time (tests/test_no_network.sh strace + strings)
  *
  * TLS verify is OFF: Syncthing's default GUI cert is self-signed. The
- * trust boundary is the loopback interface, not the certificate. That
- * choice is documented in T-03-03-05.
+ * trust boundary is the loopback interface, not the certificate.
  *
- * Threat anchors:
- *   T-03-03-01 (URL tampering): host-allow-list at parse + URL-build
- *   T-03-03-02 (API key leak): never logged, never echoed
- *   T-03-03-03 (DoS): 5-second timeout
- *   T-03-03-04 (malformed config.xml): bounded buffer, fixed-size dest
- *   T-03-03-05 (self-signed cert): accepted; loopback is the boundary
- *   T-03-03-06 (DNS leak): hardcoded 127.0.0.1 / [::1] literals only
+ * Threats:
+ *   URL tampering: host-allow-list at parse + URL-build
+ *   API key leak: never logged, never echoed
+ *   DoS: 5-second timeout
+ *   malformed config.xml: bounded buffer, fixed-size dest
+ *   DNS leak: hardcoded 127.0.0.1 / [::1] literals only
  */
 
 #define _GNU_SOURCE
@@ -36,7 +34,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* ---- module state ---- */
 static int  g_initialized   = 0;
 static char g_host[64]      = {0};   /* "127.0.0.1" / "::1" */
 static int  g_port          = 0;     /* 8384 default */
@@ -105,11 +102,9 @@ static int xml_extract(const char *block, const char *tag,
     return 0;
 }
 
-/* Hostname allow-list: 127.0.0.1, [::1], ::1, localhost. We accept
- * `localhost` here ONLY because Syncthing's default config emits it
- * at first run; we then refuse to actually issue requests against it
- * unless it resolves locally. The audit's strace layer (plan 03-07)
- * is the source of truth on real network behaviour at runtime. */
+/* Hostname allow-list: 127.0.0.1, [::1], ::1, localhost. `localhost` is
+ * accepted ONLY because Syncthing's default config emits it at first run;
+ * syncthing_get_config rewrites it to 127.0.0.1 so no lookup happens. */
 static int is_loopback_host(const char *h)
 {
     if (!h || !*h) return 0;
@@ -160,7 +155,7 @@ int syncthing_get_config(const char *config_dir)
 
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
-    /* 1 MiB cap (T-03-03-04) */
+    /* 1 MiB cap on config.xml. */
     char *content = malloc(1024 * 1024);
     if (!content) { fclose(f); return -1; }
     size_t n = fread(content, 1, 1024 * 1024 - 1, f);
@@ -209,9 +204,8 @@ int syncthing_get_config(const char *config_dir)
     }
     if (!k_ok) { free(content); return -1; }
 
-    /* For URL safety, normalise localhost / [::1] → 127.0.0.1.
-     * libcurl can connect to either, but tests + audit pin on the
-     * canonical literal. */
+    /* Normalise localhost → 127.0.0.1 so no name lookup happens; tests
+     * and the audit pin on the literal. */
     if (!strcmp(addr, "localhost")) strcpy(addr, "127.0.0.1");
 
     strncpy(g_host, addr, sizeof(g_host) - 1);
@@ -387,8 +381,8 @@ int syncthing_put_folder_config(const char *folder_id,
 
 /* === GET /rest/config/options ============================================
  *
- * Used by `nocturned diskcheck` (Plan 08-03) to read Syncthing's
- * `minHomeDiskFree` so the TUNE-02 probe can compute margin_above_floor.
+ * Used by `nocturned diskcheck` to read Syncthing's `minHomeDiskFree`
+ * so it can compute margin_above_floor.
  * Same loopback gate / API-key / timeout shape as syncthing_rescan.
  */
 

@@ -55,7 +55,6 @@ int publish_cmd_main(struct cli_args *args)
     struct nocturne_config cfg;
     config_load(args->config_path ? args->config_path : paths_config_file(), &cfg);
 
-    /* Determine output dir. */
     const char *out_dir = NULL;
     char default_buf[1024];
     if (args->out_dir) {

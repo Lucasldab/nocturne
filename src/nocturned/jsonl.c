@@ -1,16 +1,16 @@
 /*
  * jsonl.c — line-oriented JSONL reader with byte-offset tracking.
  *
- * Used by the Phase 7 ingester (src/nocturned/ingest.c) to consume
+ * Used by the ingester (src/nocturned/ingest.c) to consume
  * `stats/phone-*.jsonl`, `likes-phone-*.jsonl`, `pins-phone-*.jsonl`
  * from the metadata sync folder one event at a time, advancing a
  * persisted byte offset (ingest_offsets table) past each fully-read
  * `\n`-terminated record.
  *
- * Design pinned by the locked Phase 7 contract:
+ * Design:
  *
  * 1. APPEND-ONLY INVARIANT — open with O_RDONLY only. Never O_RDWR /
- *    O_WRONLY. Asserted by CROSS-03 source grep (tests/test_no_network.sh).
+ *    O_WRONLY. Asserted by the source grep in tests/test_no_network.sh.
  *
  * 2. TRAILING PARTIAL LINE TOLERANCE — a file with no trailing `\n`
  *    leaves the offset BEFORE the partial. Next ingest pass re-reads

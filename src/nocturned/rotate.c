@@ -8,7 +8,7 @@
  *   to_add    = manifest_set      - current_resident
  *   to_remove = current_resident  - manifest_set
  *
- * Adds run BEFORE removes (Pitfall 1: phone never below cap during
+ * Adds run BEFORE removes (phone never below cap during
  * rotation). This file decides WHICH tracks move and in what order, and
  * runs transcode encodes in parallel; library_files.c does the moving
  * (paths, links, residency rows, covers, pruning, crash convergence).
@@ -393,7 +393,6 @@ int rotate_run_ex(struct nocturne_db *db, const char *library_root,
             library_files_relocate(db, library_root, resident.items[i],
                                    iso_now, out);
 
-    /* Diff. */
     for (size_t i = 0; i < manifest.n; i++) {
         if (!set_contains(&resident, manifest.items[i])) out->to_add++;
     }
@@ -401,7 +400,7 @@ int rotate_run_ex(struct nocturne_db *db, const char *library_root,
         if (!set_contains(&manifest, resident.items[i])) out->to_remove++;
     }
 
-    /* ADDS first (Pitfall 1: never go below cap during rotation). */
+    /* ADDS first: never go below cap during rotation. */
     if (transcode_on) {
         promote_all_transcode(db, library_root, &manifest, &resident,
                               tc, iso_now, out);
@@ -433,7 +432,6 @@ int rotate_run_ex(struct nocturne_db *db, const char *library_root,
     /* Orphans, sidecar-only folders, missing covers. */
     library_files_tidy(db, library_root, transcode_on, out);
 
-    /* manifest_meta.last_rotation_at */
     {
         sqlite3_stmt *stmt = NULL;
         if (sqlite3_prepare_v2(raw,
@@ -448,11 +446,8 @@ int rotate_run_ex(struct nocturne_db *db, const char *library_root,
 
     /* Best-effort Syncthing rescan POST. Failure is non-fatal —
      * Syncthing's own watcher will pick up the directory changes
-     * within its scan interval. Per CONTEXT.md locked decision:
-     * "Failure to reach Syncthing logs warning but does not fail the
-     * rotate." Folder id comes from env (NOCTURNE_SYNCFILES_FOLDER_ID)
-     * with a default of "sync-files" — plan 03-04 will move this to
-     * the TOML config. */
+     * within its scan interval. Folder id comes from env
+     * (NOCTURNE_SYNCFILES_FOLDER_ID) with a default of "sync-files". */
     {
         const char *folder_id = getenv("NOCTURNE_SYNCFILES_FOLDER_ID");
         if (!folder_id || !*folder_id) folder_id = "sync-files";

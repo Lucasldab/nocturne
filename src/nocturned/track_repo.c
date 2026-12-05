@@ -2,8 +2,8 @@
  * track_repo.c — schema-v1 tracks-table CRUD with prepared-statement cache.
  *
  * Statements are prepared lazily on first call and cached in module-static
- * storage keyed by the db handle. db_register_finalize_hook (added in
- * 02-02) wires sqlite3_finalize to db_close so the close sees a clean
+ * storage keyed by the db handle. db_register_finalize_hook wires
+ * sqlite3_finalize to db_close so the close sees a clean
  * sqlite3 handle.
  *
  * Module-static cache rationale: a 10k-track scan executes the upsert
@@ -13,7 +13,7 @@
  * finalise and reset back to NULL so re-opens re-prepare.
  *
  * Threading: scan/resolve/publish are all single-threaded under the
- * single-writer lock from 02-01. No mutex needed.
+ * single-writer lock. No mutex needed.
  */
 
 #define _GNU_SOURCE

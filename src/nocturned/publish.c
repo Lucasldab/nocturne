@@ -4,7 +4,7 @@
  * The catalog is a fresh emit from the tracks table; the manifest is a
  * read of manifest_current + manifest_meta (resolver populates these
  * from `nocturned resolve`). Both files go through atomic_writer_open →
- * write → commit so partial writes are never observable (Pitfall 19).
+ * write → commit so partial writes are never observable.
  */
 
 #define _GNU_SOURCE
@@ -188,7 +188,6 @@ int publish_run(struct nocturne_db *db, const char *out_dir)
         return -1;
     }
 
-    /* Catalog. */
     char cat_path[4096];
     snprintf(cat_path, sizeof(cat_path), "%s/catalog.json", out_dir);
     if (publish_catalog(db, cat_path) != 0) {
@@ -196,7 +195,6 @@ int publish_run(struct nocturne_db *db, const char *out_dir)
         return -1;
     }
 
-    /* Manifest. */
     char man_path[4096];
     snprintf(man_path, sizeof(man_path), "%s/manifest.json", out_dir);
     struct atomic_writer *mw = atomic_writer_open(man_path);

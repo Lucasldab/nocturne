@@ -13,8 +13,8 @@
  * Monday is a no-op (UNIQUE on sha256+week_start). Picks accumulate; the
  * resolver only reads MAX(week_start) so old weeks fade out automatically.
  *
- * Determinism: seeded with (year, ISO_week, library-path-hash). Same week +
- * same library = same picks if you re-run after a crash.
+ * Determinism: seeded with the ISO year + week. Same week + same library =
+ * same picks if you re-run after a crash.
  */
 
 #define _GNU_SOURCE
@@ -300,7 +300,6 @@ static int album_excluded(const char *album, const char *patterns)
 {
     if (!patterns || !*patterns) return 0;
     if (!album || !*album) return 0;
-    /* Walk the patterns string, handing each substring to strcasestr. */
     const char *p = patterns;
     while (*p) {
         const char *end = strchr(p, ';');

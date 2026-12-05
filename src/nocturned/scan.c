@@ -1,13 +1,13 @@
 /*
- * scan.c — DAEMON-01 + DAEMON-02 orchestration.
+ * scan.c — library scan: sync the tracks table to disk content.
  *
- * Walks the library via Phase 1's walker_walk_filtered. Per file, in the
+ * Walks the library via the tagcheck walker's walker_walk_filtered. Per file, in the
  * prefilter (before TagLib opens it):
  *
  *   1. lookup_by_path → existing row?
  *   2. stat to capture (mtime_ns, size_bytes).
  *   3. If row exists AND (mtime,size) match → mark_seen, skip tag
- *      extraction and hashing. (DAEMON-02: incremental no-op.)
+ *      extraction and hashing (incremental no-op).
  *
  * Then, only for new or changed files, in the on_file callback:
  *
@@ -17,7 +17,7 @@
  *      pointing at the same content briefly; the unseen-sweep at end
  *      reconciles, and a follow-up scan on the source path also resolves.
  *   5. After walk: delete rows in DB whose last_seen_at is older than the
- *      current scan timestamp. (DAEMON-01 reconciliation.)
+ *      current scan timestamp.
  *
  * All steps run inside a single BEGIN IMMEDIATE / COMMIT transaction so
  * a crashed scan doesn't half-mutate the DB.
@@ -163,8 +163,7 @@ static char *canon_tag_field(const struct tag_field *f, bool *needs_free)
     /* Multi-value: produce JSON-array string. We don't have access to the
      * individual frames at this layer (tag_field stores only the first
      * value), so emit a single-element array containing the canonical
-     * value with a marker comment. This is a known limitation noted in
-     * PROJECT.md decisions for v1.x. */
+     * value. Known limitation. */
     char *escaped = json_escape_str(f->value);
     if (!escaped) return NULL;
     size_t need = strlen(escaped) + 4 /* []""  */ + 1;
@@ -237,7 +236,7 @@ static enum walk_prefilter pre_file(const char *path, void *ud)
         return WALK_PRE_STOP;
     }
     if (hit == 1 && existing_mtime == mtime_ns && existing_size == size_bytes) {
-        /* Incremental skip — DAEMON-02. */
+        /* Incremental skip. */
         if (track_repo_mark_seen(ctx->db, existing_sha, ctx->iso_now) != 0) {
             ctx->hard_error = 1;
             free(existing_sha);
@@ -258,7 +257,6 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
     /* pre_file already filtered transcode artifacts and counted the file. */
     ctx->stats->tags_read++;
 
-    /* stat for (mtime, size). */
     struct stat st;
     if (lstat(rec->path, &st) != 0) {
         /* Vanished between walker enumeration and our stat. Treat as
@@ -269,7 +267,6 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
     long long mtime_ns = (long long) st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
     long long size_bytes = (long long) st.st_size;
 
-    /* Existing row? */
     char *existing_sha = NULL;
     long long existing_mtime = 0, existing_size = 0;
     int hit = track_repo_lookup_by_path(ctx->db, rec->path,
@@ -281,7 +278,7 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
     }
 
     if (hit == 1 && existing_mtime == mtime_ns && existing_size == size_bytes) {
-        /* Incremental skip — DAEMON-02. */
+        /* Incremental skip. */
         if (track_repo_mark_seen(ctx->db, existing_sha, ctx->iso_now) != 0) {
             ctx->hard_error = 1;
             free(existing_sha);
@@ -292,7 +289,7 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
         return WALK_CONTINUE;
     }
 
-    /* Hash audio payload. Retry once on EAGAIN (Pitfall 18 race). */
+    /* Hash audio payload. Retry once on EAGAIN. */
     char hex[65];
     int err = 0;
     int rc = hash_audio_payload(rec->path, hex, &err);
@@ -314,7 +311,6 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
         return WALK_CONTINUE;
     }
 
-    /* Canonical tag check. */
     struct check_result cr = {0};
     check_canonical(rec, &cr);
 
@@ -332,7 +328,6 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
         tag_warning = build_tag_warning(&cr);
     }
 
-    /* Canonicalise tag fields. */
     bool free_artist = false, free_album_artist = false;
     char *artist = canon_tag_field(&rec->artist, &free_artist);
     char *album_artist = canon_tag_field(&rec->album_artist, &free_album_artist);

@@ -1,16 +1,16 @@
 /*
- * watch.c — DAEMON-03 inotify+epoll event loop.
+ * watch.c — inotify+epoll event loop.
  *
  * This file is split into two layers:
  *
- *   Layer A (this file, plan 02-03 task 1):
+ *   Layer A:
  *     - watch_check_inotify_limit: pre-flight against
  *       /proc/sys/fs/inotify/max_user_watches (with a test-seam override).
  *     - debounce_queue: tiny string-keyed deadline queue. Per-dir dedup,
  *       earliest-deadline lookup for epoll_wait timeout.
  *     - watch_now_ms_monotonic: monotonic clock helper.
  *
- *   Layer B (this file, plan 02-03 task 2):
+ *   Layer B:
  *     - watch_run: epoll loop driving inotify_add_watch on every directory
  *       under library_root; on event push the parent directory path into
  *       the debounce queue; on drain call scan_run_subtree.
@@ -229,8 +229,7 @@ static int wdm_grow(struct wd_map *m)
     m->count = 0;
     for (size_t i = 0; i < old_cap; i++) {
         if (old[i].wd >= 0) {
-            /* Re-insert. We can call wdm_set without recursion concern
-             * because new_cap > count. */
+            /* Re-insert directly; the new table has room for every entry. */
             size_t idx = wdm_hash(old[i].wd, new_cap);
             while (fresh[idx].wd >= 0) idx = (idx + 1) % new_cap;
             fresh[idx] = old[i];
@@ -297,9 +296,7 @@ static void wdm_remove(struct wd_map *m, int wd)
                 m->slots[next].wd = -1;
                 m->slots[next].path = NULL;
                 m->count--;
-                /* path must be heap-owned by us; reinsert by dup-and-free
-                 * to keep ownership clear. We instead just call wdm_set
-                 * after stashing path. */
+                /* wdm_set copies the path; free our stash afterwards. */
                 wdm_set(m, wd2, p2);
                 free(p2);
                 next = (next + 1) % m->capacity;
@@ -321,7 +318,7 @@ static int add_watches_recursive(int ifd, struct wd_map *map,
                                  const char *root, int *enospc)
 {
     int total = 0;
-    /* Use a manual DFS; we have no need to follow symlinks (Pitfall 5). */
+    /* Manual DFS; symlinks are not followed (lstat below). */
     DIR *d = opendir(root);
     if (!d) {
         if (errno == EACCES || errno == ENOENT) return 0;
@@ -344,7 +341,7 @@ static int add_watches_recursive(int ifd, struct wd_map *map,
     char child[4096];
     while ((ent = readdir(d)) != NULL) {
         if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) continue;
-        if (ent->d_name[0] == '.') continue;  /* dotfiles per Phase 1 walker */
+        if (ent->d_name[0] == '.') continue;  /* dotfiles, as the walker skips them */
         if (snprintf(child, sizeof(child), "%s/%s", root, ent->d_name) >= (int) sizeof(child)) {
             continue;
         }

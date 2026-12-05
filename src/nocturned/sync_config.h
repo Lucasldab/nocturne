@@ -19,18 +19,17 @@ enum sync_config_side {
  * Pure function — no filesystem reads, no network. Returns 0 on success,
  * -1 on write error.
  *
- * Pitfall coverage:
- *   - Pitfall 9 (Send/Receive inversion): SIDE_DESKTOP emits sync-files
+ *   - Send/Receive direction: SIDE_DESKTOP emits sync-files
  *     type="sendonly"; SIDE_PHONE emits type="receiveonly". sync-meta
  *     is sendreceive on both sides.
- *   - Pitfall 20 (hostname leak): default device names are
+ *   - No hostname leak: default device names are
  *     nocturne-desktop / nocturne-phone; never gethostname().
- *   - Pitfall 24 (silent versioning): both sides emit
+ *   - No silent versioning: both sides emit
  *     <versioning type="none"/> on sync-files.
- *   - Pitfall 25 (WiFi-only): NOT in this XML — phone-side app setting,
- *     documented in plan 03-05's phone-setup.md.
+ *   - WiFi-only is NOT in this XML — it is a phone-side app setting,
+ *     documented in docs/phone-setup.md.
  *
- * SYNC-05 invariants in <options>:
+ * Privacy invariants in <options>:
  *     globalAnnounceEnabled=false, relaysEnabled=false. */
 int sync_config_emit(enum sync_config_side side,
                      const struct nocturne_config *cfg,

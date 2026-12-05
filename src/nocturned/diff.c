@@ -19,9 +19,8 @@
  *   - used_before is read from manifest_meta.key='used_bytes' (0 if absent
  *     -- first run); used_after is the resolver's freshly-computed total.
  *
- * Threat: T-08-06 (--diff accidentally writes) — this function only ever
- * SELECTs. There are zero INSERT/UPDATE/DELETE statements in this file;
- * verified by grep gate in plan acceptance.
+ * --diff must never write: this file only ever SELECTs. There are zero
+ * INSERT/UPDATE/DELETE statements in it.
  */
 
 #define _GNU_SOURCE

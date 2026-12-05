@@ -1,6 +1,6 @@
 /*
  * migrate.c — one-time library migration into the path-layout
- * (`<root>/archive/<rel>`) that the rotate engine (plan 03-02) uses
+ * (`<root>/archive/<rel>`) that the rotate engine uses
  * as its diff target.
  *
  * Contract:
@@ -15,13 +15,13 @@
  * Idempotent: rerun on an already-migrated library reports planned=0
  * because every track's path already starts with archive/ or resident/.
  *
- * Threat-model anchors:
- *   - T-03-01-01: realpath(library_root) once, then prefix-match every
+ * Safety:
+ *   - realpath(library_root) once, then prefix-match every
  *     tracks.path against the canonicalized root. Out-of-root tracks
  *     are skipped (not silently moved into archive/).
- *   - T-03-01-02: log lines use %.*s with explicit length to avoid
+ *   - log lines use %.*s with explicit length to avoid
  *     spilling unprintable bytes from path strings.
- *   - T-03-01-03: cross-fs fallback is accepted (read+write+unlink).
+ *   - cross-fs fallback is accepted (read+write+unlink).
  */
 
 #define _GNU_SOURCE
@@ -76,7 +76,7 @@ static void iso_now_buf(char buf[40])
     buf[n] = '\0';
 }
 
-/* Pitfall 21 / inherited: warn but don't fail when library is on a
+/* Warn but don't fail when library is on a
  * non-local FS. Magic constants from <linux/magic.h> via /usr/include
  * (we copy them inline to avoid a build-time dep on linux-specific
  * headers and to keep the daemon portable across kernels). */
@@ -197,7 +197,6 @@ int migrate_run(struct nocturne_db *db, const char *library_root,
     if (!db || !library_root || !out) return -1;
     memset(out, 0, sizeof(*out));
 
-    /* Canonicalize root once. */
     char root_canon[4096];
     if (!realpath(library_root, root_canon)) {
         fprintf(stderr, "migrate: realpath(%s) failed: %s\n",
@@ -251,7 +250,6 @@ int migrate_run(struct nocturne_db *db, const char *library_root,
             break;
         }
 
-        /* Plan or apply. */
         out->planned++;
         if (!apply) continue;
 
@@ -306,7 +304,6 @@ int migrate_run(struct nocturne_db *db, const char *library_root,
             }
             out->fallback_copies++;
             out->moved++;
-            /* repo update path */
         } else if (rc != 0) {
             fprintf(stderr,
                 "migrate: link(%.*s, %.*s) failed: %s\n",
@@ -316,7 +313,6 @@ int migrate_run(struct nocturne_db *db, const char *library_root,
             free(new_path);
             continue;
         } else {
-            /* link succeeded; remove the source. */
             if (unlink(cur) != 0 && errno != ENOENT) {
                 fprintf(stderr,
                     "migrate: unlink(%.*s) failed: %s\n",

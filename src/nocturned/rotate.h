@@ -26,8 +26,8 @@ struct rotate_stats {
  *              via link(2) + unlink(2). On EXDEV: copy+delete fallback.
  * Remove path: reverse.
  *
- * Order: additions are applied BEFORE removals (Pitfall 1 — phone never
- * goes below cap during rotation).
+ * Order: additions are applied BEFORE removals (phone never goes below
+ * cap during rotation).
  *
  * After file motion, residency_state is updated row-by-row and
  * manifest_meta.last_rotation_at is upserted.

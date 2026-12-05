@@ -9,7 +9,7 @@
  *
  * Path normalisation: load `scan_meta.library_root`; strip prefix from
  * each track's absolute path. Rows whose path doesn't begin with the
- * prefix are skipped (defensive — shouldn't happen in practice).
+ * prefix emit it unchanged.
  *
  * Import: parse JSON, refuse v != 1, UPSERT each track via track_repo.
  * Path reconstructed from library_root + relative.

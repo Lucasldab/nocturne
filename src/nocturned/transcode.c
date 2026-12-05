@@ -1,7 +1,7 @@
 /*
  * transcode.c — fork+execvp wrapper around ffmpeg.
  *
- * Phase: per-resident lossy re-encode. Bluetooth audio re-encodes anything
+ * Per-resident lossy re-encode. Bluetooth audio re-encodes anything
  * to SBC/AAC anyway, so shipping FLAC bytes to the phone wastes Syncthing
  * bandwidth and resident-cap storage. This module performs the encode; it
  * does NOT decide WHEN to encode (that's rotate's job, or a one-shot CLI
@@ -140,7 +140,6 @@ int transcode_audio(const char *src, const char *dst,
         return -1;
     }
     if (pid == 0) {
-        /* child */
         execvp("ffmpeg", argv);
         /* exec only returns on error. No stdio here: rotate forks from
          * several threads, and a stdio lock held by another thread at fork
@@ -148,7 +147,6 @@ int transcode_audio(const char *src, const char *dst,
         _exit(127);
     }
 
-    /* parent — wait for child. */
     int status = 0;
     while (waitpid(pid, &status, 0) < 0) {
         if (errno == EINTR) continue;

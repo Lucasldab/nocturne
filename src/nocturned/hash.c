@@ -1,16 +1,16 @@
 /*
  * hash.c — content-addressed sha256 of audio payloads.
  *
- * Per CONTEXT decision: track identity is sha256 of audio bytes. For MP3,
+ * Track identity is sha256 of audio bytes. For MP3,
  * the ID3v2 header is stripped before hashing so re-tagging an MP3 leaves
  * the track identity stable. For FLAC / Opus / OGG / M4A the whole file
  * is hashed — their metadata containers are interleaved and stripping
- * cleanly is a v1.x improvement, not Phase 2.
+ * them cleanly is not attempted.
  *
- * Pitfall 18 (file-replace race) mitigation:
+ * File-replace race mitigation:
  *   1. lstat()  → capture (dev, ino, size, mtim).
  *   2. open(O_RDONLY|O_NOATIME|O_CLOEXEC). Falls back without O_NOATIME
- *      on EPERM (per Pitfall 22 — non-owners can't set NOATIME).
+ *      on EPERM (non-owners can't set NOATIME).
  *   3. fstat() → must agree with lstat(); EAGAIN otherwise.
  *   4. Stream read.
  *   5. Final fstat() → size/mtim must not have changed.
@@ -171,7 +171,7 @@ int hash_audio_payload(const char *path, char *out_hex, int *errno_out)
     }
     free(buf);
 
-    /* Pitfall 18 final guard. */
+    /* Final guard: size/mtime must not have changed while reading. */
     struct stat post;
     if (fstat(fd, &post) != 0 ||
         post.st_size != fst.st_size ||

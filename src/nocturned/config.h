@@ -21,7 +21,7 @@ struct nocturne_config {
     int cold_start_play_threshold;
     unsigned long random_seed;
 
-    /* Syncthing identity (Phase 3 — sync-config XML emission). */
+    /* Syncthing identity (sync-config XML emission). */
     char *syncthing_desktop_name;       /* [syncthing].desktop_name */
     char *syncthing_phone_name;         /* [syncthing].phone_name */
     char *syncthing_phone_sync_files;   /* [syncthing.phone].sync_files_path */

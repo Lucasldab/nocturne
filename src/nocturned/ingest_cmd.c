@@ -6,7 +6,7 @@
  * append-only for plays), persist per-file byte offsets so re-running
  * is a no-op.
  *
- * Lock policy (Phase 2 convention): write subcommand → take the
+ * Lock policy: write subcommand → take the
  * single-writer PID lockfile. Concurrent ingest exits 4.
  *
  * Exit codes:

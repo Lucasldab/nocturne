@@ -5,7 +5,7 @@
 
 struct nocturne_db;
 
-/* Emit catalog.json shape per CONTEXT into `f`. Stable key order, tracks
+/* Emit catalog.json into `f`. Stable key order, tracks
  * sorted by sha256. Multi-value tags emit as JSON arrays (single values
  * become single-element arrays for shape stability). Path is RELATIVE
  * to library_root from scan_meta — no absolute desktop paths leak.

@@ -1,5 +1,5 @@
 /*
- * diskcheck_cmd.c — `nocturned diskcheck [--json]` (TUNE-02 probe).
+ * diskcheck_cmd.c — `nocturned diskcheck [--json]`.
  *
  * Read-only verification probe. Loads cfg, statvfs(library_root), and
  * (best-effort) reads Syncthing's options REST for `minHomeDiskFree`.
@@ -12,15 +12,11 @@
  * timer or shell loop.
  *
  * No DB connection: diskcheck reads only the config + statvfs +
- * Syncthing REST. Plan 08-03's verification block grep-asserts that
- * neither the SQLite open call nor the daemon-DB-path helper appears
- * in this file (the comment is phrased without the literal symbol
- * names so the gate stays clean).
+ * Syncthing REST.
  *
- * Exit codes (per cli.h + plan 08-03 contract):
+ * Exit codes:
  *   0 (NOCT_EXIT_OK)      both margins >= 1 GiB AND non-degraded → SAFE
  *   1 (NOCT_EXIT_FAILURE) either margin below threshold → UNSAFE
- *                         (TUNE-02 fail)
  *   2                     statvfs OR Syncthing-REST unavailable →
  *                         degraded; cannot determine. Distinct from
  *                         "1" so a systemd timer treats degraded as a
@@ -42,7 +38,7 @@
 #include <string.h>
 
 /* Distinct exit code for the degraded path. Not in cli.h's NOCT_EXIT_*
- * matrix because it's diskcheck-specific (TUNE-02 contract: 0/1/2/64). */
+ * matrix because it's diskcheck-specific. */
 #define DISKCHECK_EXIT_DEGRADED 2
 
 int diskcheck_cmd_main(struct cli_args *args)

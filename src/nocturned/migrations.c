@@ -98,7 +98,7 @@ int migrations_apply(struct nocturne_db *db)
 
         /* Heap-copy because xxd-i emits a non-null-terminated array but
          * sqlite3_exec wants a C string. */
-        char *sql = (char *) malloc((size_t) (*m->sql_len) + 1);
+        char *sql = malloc((size_t) (*m->sql_len) + 1);
         if (!sql) return -1;
         memcpy(sql, m->sql_blob, (*m->sql_len));
         sql[(*m->sql_len)] = '\0';

@@ -7,7 +7,7 @@
  *
  * `out_hex` must be at least 65 bytes (64 hex chars + NUL). Returns 0 on
  * success. On failure returns -1 and writes the underlying errno into
- * `*errno_out` (may be NULL). EAGAIN signals a Pitfall-18 race
+ * `*errno_out` (may be NULL). EAGAIN signals a file-replace race
  * (file changed mid-read); the caller may retry. */
 int hash_audio_payload(const char *path, char *out_hex, int *errno_out);
 

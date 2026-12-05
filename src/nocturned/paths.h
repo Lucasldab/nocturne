@@ -3,7 +3,7 @@
 
 #include <sys/types.h>
 
-/* Resolved at first call, cached thread-locally. Callers must not free. */
+/* Resolved at first call and cached. Callers must not free. */
 const char *paths_db_file(void);     /* ${XDG_DATA_HOME:-$HOME/.local/share}/nocturne/nocturne.db */
 const char *paths_pidfile(void);     /* ${XDG_CACHE_HOME:-$HOME/.cache}/nocturne/nocturned.pid */
 /* Watcher-instance lock, held for the watcher's lifetime. Distinct from

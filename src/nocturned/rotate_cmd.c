@@ -2,9 +2,8 @@
  * rotate_cmd.c — `nocturned rotate` argv handler.
  *
  * Reads library_root from config (no positional). Same lock/db lifecycle
- * as scan_cmd / resolve_cmd. After plan 03-03 lands, this command also
- * initialises libcurl + Syncthing config and triggers a /rest/db/scan
- * POST after the file motion. For 03-02 it's filesystem-only.
+ * as scan_cmd / resolve_cmd. Also initialises libcurl + Syncthing config
+ * and triggers a /rest/db/scan POST after the file motion.
  */
 
 #define _GNU_SOURCE

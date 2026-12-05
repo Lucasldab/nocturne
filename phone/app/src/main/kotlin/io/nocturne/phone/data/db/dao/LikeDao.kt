@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 interface LikeDao {
 
     /**
-     * Upsert a like row. Phase 6 always sets `synced = false` on upsert so the
+     * Upsert a like row. Callers always set `synced = false` on upsert so the
      * LikesWriter drain emits the JSONL tombstone. The composite PK (id, unit)
      * means the same id can have separate track and album like state.
      */

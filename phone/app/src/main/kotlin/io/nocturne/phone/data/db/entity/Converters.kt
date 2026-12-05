@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * Room TypeConverter for `List<String>` <-> JSON string. Used for multi-value
- * tag fields (artist, albumArtist, genre) per Phase-2 catalog.json contract.
+ * tag fields (artist, albumArtist, genre) from catalog.json.
  */
 class Converters {
     private val json = Json { ignoreUnknownKeys = true }

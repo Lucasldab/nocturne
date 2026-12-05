@@ -8,7 +8,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * Quick task 260428-7zc — StatsAggregator unit tests.
+ * StatsAggregator unit tests.
  *
  * Pure JVM. Hand-written JSONL strings (NOT roundtripped through
  * encodeToString) so the test asserts against a literal byte shape and

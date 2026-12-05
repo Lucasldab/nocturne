@@ -12,16 +12,16 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Phase 6 (D-32): Robolectric coverage of the JSONL append discipline.
+ * Robolectric coverage of the JSONL append discipline.
  *
  * Full SAF DocumentsContract is not faithfully simulated under Robolectric —
  * `DocumentFile.fromTreeUri` returns null in unit tests. The on-device
  * contract for the full SAF tree-URI path lives in
- * `phone/docs/phase-6-hardware-acceptance.md` (STATS-04 acceptance).
+ * `phone/docs/phase-6-hardware-acceptance.md`.
  *
  * This test exercises the SPEC-LEVEL invariants of the writer's output:
  *   - Two appended events produce two LF-terminated lines.
- *   - No CRLF anywhere in the output (Pitfall 4).
+ *   - No CRLF anywhere in the output.
  *   - Trailing byte is exactly one 0x0A.
  *   - Byte content matches kotlinx.serialization output (the same encoder
  *     ByteShapeGoldenTest validates against the goldens).

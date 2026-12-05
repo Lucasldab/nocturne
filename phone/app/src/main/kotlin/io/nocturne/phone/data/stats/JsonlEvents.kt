@@ -7,12 +7,12 @@ import kotlinx.serialization.Serializable
  * JSONL line schemas — byte-frozen contract per docs/jsonl-spec.md §4
  * and tests/fixtures/jsonl-goldens/.
  *
- * INVARIANTS (do NOT change without bumping `v` AND coordinating with
- * Phase 7 ingester):
+ * INVARIANTS (do NOT change without bumping `v` AND coordinating with the
+ * daemon's ingester):
  *   - Property declaration order = JSON field order. kotlinx.serialization
  *     emits properties in declaration order; reordering breaks byte parity.
  *   - `v` has NO default. Callers always pass v = 1 explicitly so encoding
- *     does not depend on `encodeDefaults` (per D-06).
+ *     does not depend on `encodeDefaults`.
  *   - `played_ms` / `duration_ms` are snake_case in JSON; @SerialName is the
  *     only correct way to get that byte shape.
  *   - String fields ("kind", "unit", "track", "id") are emitted as JSON

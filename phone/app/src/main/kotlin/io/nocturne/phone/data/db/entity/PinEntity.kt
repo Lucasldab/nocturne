@@ -5,11 +5,11 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 /**
- * User-generated pin record. Phase 5 owns local persistence; Phase 6 emits
- * one JSONL line per row to `pins-phone-<deviceid>.jsonl`. The `synced`
- * column flips to `true` when Phase 6 has committed the row to JSONL.
+ * User-generated pin record. PinsWriter emits one JSONL line per row to
+ * `pins-phone-<deviceid>.jsonl`; the `synced` column flips to `true` once
+ * the row is committed to JSONL.
  *
- * Schema v=4 (Phase 6 / D-17): adds `pinned: Boolean` for unpin tombstone
+ * Schema v=4 adds `pinned: Boolean` for unpin tombstone
  * support. Row presence + column flip — row stays in the table after unpin,
  * but `pinned = false` is the LWW tombstone PinsWriter emits as JSONL.
  *
@@ -23,6 +23,6 @@ data class PinEntity(
     @PrimaryKey val id: String,
     val unit: String,            // "track" or "album"
     val pinnedAt: Long,          // System.currentTimeMillis()
-    val synced: Boolean = false, // Phase 6 sets true after JSONL write
-    val pinned: Boolean = true,  // Phase 6 (D-17): false = unpinned tombstone awaiting drain
+    val synced: Boolean = false, // true after JSONL write
+    val pinned: Boolean = true,  // false = unpinned tombstone awaiting drain
 )

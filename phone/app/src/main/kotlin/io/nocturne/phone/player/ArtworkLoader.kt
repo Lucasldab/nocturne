@@ -6,12 +6,11 @@ import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 
 /**
- * RESEARCH.md Pitfall 5 mitigation: scale embedded album art to a Binder-IPC-
- * safe size before exposing it via MediaMetadata.artworkData.
+ * Scale embedded album art to a Binder-IPC-safe size before exposing it via MediaMetadata.artworkData.
  *
  * 300x300 / JPEG q=85 fits well under the ~1 MB Binder transaction limit
- * (typical output ~30-60 KB) and matches the UI-SPEC art-square contract for
- * both NowPlayingScreen and MiniPlayer thumbnails.
+ * (typical output ~30-60 KB) and covers both the NowPlayingScreen art square
+ * and MiniPlayer thumbnails.
  *
  * Pure utility: no lifecycle, no Android Context -- just BitmapFactory +
  * Bitmap + ByteArrayOutputStream.

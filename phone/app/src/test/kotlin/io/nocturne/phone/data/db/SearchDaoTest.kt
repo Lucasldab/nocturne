@@ -56,8 +56,8 @@ class SearchDaoTest {
         // 5th row. With 15k tracks there are 3000 such rows; we expect at
         // least 1 hit (limit=50 caps the result count).
         assertTrue("expected at least one cafe* hit, got ${hits.size}", hits.isNotEmpty())
-        // Soft gate (Robolectric JVM tests run slower than ART; the plan
-        // documents <100ms target with relaxed <500ms hard fail).
+        // Soft gate: Robolectric JVM tests run slower than ART, so the
+        // <100ms target only warns; <500ms is the hard fail.
         if (elapsedMs > 100) {
             println("[SearchDaoTest] typeahead 15k cafe*: ${elapsedMs}ms (>100ms soft target, <500ms hard)")
         }

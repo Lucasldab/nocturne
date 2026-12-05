@@ -14,7 +14,7 @@ private val letterFolds = mapOf(
 
 /**
  * Accent-fold an arbitrary input string for use in `search_blob` (during
- * import) and as a query-time pre-fold (Plan 04-06).
+ * import) and as a query-time pre-fold.
  *
  * Algorithm:
  *   1. NFKD normalize (decomposes "café" → "café").
@@ -33,7 +33,7 @@ private val letterFolds = mapOf(
  * Whitespace caveat: the regex `\s+` in Java's default mode matches ASCII
  * whitespace only. Non-breaking space (U+00A0) is NOT collapsed by this
  * algorithm. catalog.json is daemon-emitted UTF-8 with normal spaces, so
- * NBSP doesn't appear in practice; documented as a Phase 4 limitation.
+ * NBSP doesn't appear in practice.
  */
 fun accentFold(input: String): String {
     if (input.isEmpty()) return ""

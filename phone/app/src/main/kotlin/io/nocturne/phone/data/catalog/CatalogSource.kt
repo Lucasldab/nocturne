@@ -26,8 +26,8 @@ interface CatalogSource {
 }
 
 /**
- * SAF-backed source. The user picks a tree URI in the first-run flow
- * (Plan 04-04); we persist read permission via
+ * SAF-backed source. The user picks a tree URI in the first-run flow;
+ * we persist read permission via
  * `contentResolver.takePersistableUriPermission(...)` and resolve `catalog.json`
  * + `manifest.json` as direct children of that tree.
  */

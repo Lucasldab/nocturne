@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Quick task 260428-7zc — RotationAggregator unit tests.
+ * RotationAggregator unit tests.
  *
  * Pure JVM. No Android, no Robolectric. Validates the bucket-roll-up that
  * the System / Rotation screen consumes (joins manifest.json residents with

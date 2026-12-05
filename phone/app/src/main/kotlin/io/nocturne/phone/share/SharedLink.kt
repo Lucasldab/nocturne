@@ -12,7 +12,7 @@ package io.nocturne.phone.share
  * rejecting them here gives the answer immediately instead of a round trip
  * through the daemon. Short links (`spotify.link/…`) are passed through
  * untouched — resolving them needs the network, which the phone does not
- * have (CROSS-01); flacget expands them on hearth.
+ * have; flacget expands them on hearth.
  */
 sealed interface SharedLink {
     data class Query(val query: String) : SharedLink

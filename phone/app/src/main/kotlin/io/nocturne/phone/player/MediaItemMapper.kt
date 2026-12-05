@@ -12,8 +12,7 @@ import java.io.File
 /**
  * Single source of truth for TrackEntity → MediaItem conversion.
  *
- * URI strategy (resolved during Phase 8 hardware acceptance — RESEARCH Open
- * Question 2 closed): on real GrapheneOS + targetSdk 35, raw file:// access to
+ * URI strategy: on real GrapheneOS + targetSdk 35, raw file:// access to
  * Syncthing-Fork-managed paths outside the app-private dir is blocked by
  * scoped storage. The app must use SAF content:// URIs constructed from a
  * user-granted tree URI plus the relative path stored in `track.path`.
@@ -25,8 +24,7 @@ import java.io.File
  *     compose / dev builds where the path is host-absolute.
  *
  * Security: path is NOT included in MediaMetadata — only title/artist/album/
- * albumArtist/trackNumber/discNumber reach the lock-screen MediaSession surface
- * (T-05-03-02 mitigation).
+ * albumArtist/trackNumber/discNumber reach the lock-screen MediaSession surface.
  */
 @OptIn(UnstableApi::class)
 fun TrackEntity.toMediaItem(
@@ -55,9 +53,9 @@ fun TrackEntity.toMediaItem(
     // Syncthing's sync-files folder is mapped at `<library>/resident/` and
     // sends only the contents — so on the phone, files arrive WITHOUT the
     // `resident/` prefix. Strip the leading subtree segment before composing
-    // the SAF URI. (Phase 3 architecture: the phone never receives `archive/`
-    // content, so the `archive/` branch should never fire in practice — kept
-    // for robustness in case a track flips during a rotation.)
+    // the SAF URI. (The phone never receives `archive/` content, so the
+    // `archive/` branch should never fire in practice — kept for robustness
+    // in case a track flips during a rotation.)
     val phoneRelativePath = path
         .removePrefix("resident/")
         .removePrefix("archive/")

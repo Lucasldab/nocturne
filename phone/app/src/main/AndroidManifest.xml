@@ -2,11 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- DELIBERATELY ABSENT: android.permission.INTERNET (CROSS-01) -->
-    <!-- Phase 4 declares but does NOT request READ_MEDIA_AUDIO; Phase 5 wires the runtime grant. -->
+    <!-- DELIBERATELY ABSENT: android.permission.INTERNET -->
+    <!-- READ_MEDIA_AUDIO is declared but never requested at runtime. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Phase 5: PlaybackService is a foreground service of type mediaPlayback (Pitfall 2 — mandatory on Android 14+). -->
+    <!-- PlaybackService is a foreground service of type mediaPlayback (mandatory on Android 14+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Required for ExoPlayer.setWakeMode(WAKE_MODE_LOCAL). Without this the
@@ -89,7 +89,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Phase 5: Media3 playback service. Bound to MediaController via the
+        <!-- Media3 playback service. Bound to MediaController via the
              MediaSessionService action filter; system UI / BT routes through it. -->
         <!-- exported=true is required by Media3: system UI, BT routes, and
              MediaButton bind via MediaSessionService action. No additional
@@ -105,9 +105,8 @@
             </intent-filter>
         </service>
 
-        <!-- Phase 5: MediaButtonReceiver — required for onPlaybackResumption
-             (RESEARCH.md Pitfall 3: declaring it without implementing
-             onPlaybackResumption throws UnsupportedOperationException at runtime). -->
+        <!-- MediaButtonReceiver — required for onPlaybackResumption
+             (declaring it without implementing onPlaybackResumption throws UnsupportedOperationException at runtime). -->
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">

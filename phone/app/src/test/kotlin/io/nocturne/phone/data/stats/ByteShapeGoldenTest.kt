@@ -5,11 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Phase 6 byte-shape gate (D-09).
+ * Byte-shape gate.
  *
  * Asserts kotlinx.serialization 1.8.1 produces output byte-for-byte identical
  * to the committed goldens for every event type. If this test fails, the
- * Phase 7 desktop ingester will not parse the phone's output — the entire
+ * desktop ingester will not parse the phone's output — the entire
  * stats loop is broken at the wire level.
  *
  * Pure JVM (no Robolectric) — runs as part of testDebugUnitTest, fails fast

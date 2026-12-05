@@ -23,10 +23,8 @@ import io.nocturne.phone.player.QueueRepository
 /**
  * Manual DI container — single instance held by NocturneApp.
  *
- * Wiring points are few (database, prefs, importer, plus future player +
- * stats wires in Phases 5/6) and the dependency graph is acyclic and
- * shallow, so a Hilt/Dagger framework is unnecessary overhead. CONTEXT
- * decision: "NO Hilt/Dagger (manual DI)."
+ * The dependency graph is small, acyclic and shallow, so a Hilt/Dagger
+ * framework is unnecessary overhead.
  *
  * The optional `dbOverride` parameter is a test seam: Robolectric tests pass
  * a `Room.inMemoryDatabaseBuilder(...).build()` instance so they don't touch
@@ -44,10 +42,8 @@ class AppContainer(
             NocturneDatabase::class.java,
             "nocturne.db",
         )
-            // Phase 5+: pins are user-generated state. Use explicit Migration objects;
-            // destructive migration would silently wipe PLAY-10 data on schema bump.
-            // Phase 6 (D-19): MIGRATION_3_4 atomically adds the `pinned` column on
-            // pins + creates the new `likes` table.
+            // Pins and likes are user-generated state. Use explicit Migration objects;
+            // destructive migration would silently wipe them on a schema bump.
             .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
     }
@@ -55,21 +51,18 @@ class AppContainer(
     val syncPrefs: SyncPrefs by lazy { SyncPrefs(applicationContext) }
     val importer: CatalogImporter by lazy { CatalogImporter(db) }
 
-    // Phase 5 (PLAY-04): queue persistence across process death + reboot.
-    // PlaybackService accesses this via (application as NocturneApp).container.queueRepository.
+    // Queue persistence across process death + reboot.
     val queueRepository: QueueRepository by lazy { QueueRepository(applicationContext) }
 
-    // Phase 6 (D-01): shared SAF append + fsync writer used by StatsWriter / LikesWriter / PinsWriter.
+    // Shared SAF append + fsync writer used by the JSONL writers below.
     val jsonlFileWriter: JsonlFileWriter by lazy {
         JsonlFileWriter(applicationContext, syncPrefs)
     }
 
-    // Phase 6 (06-02 / STATS-01 / STATS-02 / D-23 / D-24): play/skip JSONL emitter.
-    // Wraps jsonlFileWriter with `stats/phone-<deviceid>.jsonl` path resolution.
+    // Play/skip JSONL emitter (`stats/phone-<deviceid>.jsonl`).
     val statsWriter: StatsWriter by lazy { StatsWriter(syncPrefs, jsonlFileWriter) }
 
-    // Phase 6 (06-03 / STATS-03 / D-15 / D-17 / D-25): pin + like JSONL drains.
-    // PinsWriter walks the pins table, LikesWriter walks the likes table; both
+    // Pin + like JSONL drains. PinsWriter walks the pins table, LikesWriter walks the likes table; both
     // emit one JSONL line per unsynced row to top-level metaDir paths
     // (pins-phone-<deviceid>.jsonl / likes-phone-<deviceid>.jsonl). Triggered
     // from PlaybackService.onCreate and (for likes) directly from UI toggles.
@@ -130,8 +123,8 @@ class AppContainer(
         AlbumArtRepository(applicationContext, db, syncPrefs)
     }
 
-    // SAF-based pinned-track download progress probe. Stat-only, no network
-    // (CROSS-01 invariant): reads the size of `.syncthing.<basename>.tmp`
+    // SAF-based pinned-track download progress probe. Stat-only, no network:
+    // reads the size of `.syncthing.<basename>.tmp`
     // staging files via SAF and divides by catalog sizeBytes for a 0..1
     // fraction. Powers the per-row PIN chip percentage and the SyncScreen
     // dashboard.

@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "io.nocturne.phone"
-    // Phase 5: Media3 1.10.0 requires compileSdk 36. AGP 8.13.x max is 36.
+    // Media3 1.10.0 requires compileSdk 36. AGP 8.13.x max is 36.
     compileSdk = 36
 
     defaultConfig {
@@ -102,8 +102,7 @@ android {
         }
     }
 
-    // Reproducible-build scaffold (CROSS-02). Verification gate is Phase 8;
-    // scaffold lives here from day one.
+    // Reproducible-build scaffold.
     androidResources {
         // Intentionally no compression toggles — keep defaults deterministic.
     }
@@ -116,11 +115,11 @@ android {
     }
 }
 
-// === CROSS-01 enforcement: build-failing INTERNET permission audit ===
+// === Build-failing INTERNET permission audit ===
 //
 // Reads the merged AndroidManifest (post-AGP merge of source + library manifests)
 // and fails the build if android.permission.INTERNET is present. Catches
-// transitive permission injection from any future dependency (T-04-07-01).
+// transitive permission injection from any future dependency.
 //
 // Uses AGP's typed variant artifact API so the manifest provider is a real
 // build input — config-cache friendly, properly carries upstream task deps.
@@ -143,8 +142,8 @@ androidComponents {
                 }
                 val raw = manifest.readText()
                 // Strip XML comments before scanning — the manifest deliberately
-                // documents CROSS-01 in a `<!-- INTERNET ABSENT -->` comment that
-                // would false-positive a naive regex.
+                // names android.permission.INTERNET in a comment that would
+                // false-positive a naive regex.
                 val text = raw.replace(Regex("<!--[\\s\\S]*?-->"), "")
                 if (Regex("android\\.permission\\.INTERNET").containsMatchIn(text)) {
                     throw GradleException(
@@ -166,7 +165,7 @@ base {
     archivesName.set("nocturne-phone")
 }
 
-// === Phase 5: Room schema copy for Robolectric MigrationTestHelper ===
+// === Room schema copy for Robolectric MigrationTestHelper ===
 //
 // MigrationTestHelper in Robolectric unit tests loads schema files from the
 // android_merged_assets path recorded in test_config.properties, which points
@@ -245,7 +244,7 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.documentfile)
 
-    // Phase 5: Media3 playback engine + session + Compose UI
+    // Media3 playback engine + session + Compose UI
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.ui.compose)

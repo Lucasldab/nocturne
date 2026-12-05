@@ -25,15 +25,14 @@ interface AlbumDao {
      * letter-rail's [letterFirstIndex] row indices line up byte-for-byte.
      * Used by [io.nocturne.phone.ui.browser.BrowserViewModel.albumsAll] for
      * the AlbumsScreen LazyColumn — Pager+scrollToItem cannot reach indices
-     * outside the loaded window (quick task 260430-vtb Bug 1).
+     * outside the loaded window.
      */
     @Query("SELECT * FROM albums ORDER BY title COLLATE NOCASE")
     suspend fun listAll(): List<AlbumEntity>
 
     /**
      * Room-Flow alphabetical album list. Same ORDER BY as [pagedAll] / [listAll].
-     * Used by BrowserViewModel.albumsAll for live re-render on catalog updates
-     * (quick task 260430-wt0 Bug 1).
+     * Used by BrowserViewModel.albumsAll for live re-render on catalog updates.
      */
     @Query("SELECT * FROM albums ORDER BY title COLLATE NOCASE")
     fun flowAll(): Flow<List<AlbumEntity>>

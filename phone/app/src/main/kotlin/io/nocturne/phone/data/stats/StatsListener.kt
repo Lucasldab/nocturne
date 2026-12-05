@@ -10,8 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Phase 6 (STATS-01 / STATS-02 / D-10..D-14 / D-24): play-vs-skip emitter
- * hooked into Media3's `Player.Listener` callbacks.
+ * Play-vs-skip emitter hooked into Media3's `Player.Listener` callbacks.
  *
  * The callback bookkeeping lives in [PlayTracker] (durations remembered per
  * track id, one open listen at a time); this class only adapts Media3:
@@ -122,11 +121,11 @@ class StatsListener(
          * item), unresolved duration, missing track id, or an unrelated
          * discontinuity reason.
          *
-         * Pitfall 2 mitigation: `oldPositionMs > cachedDurationMs` is clamped
+         * `oldPositionMs > cachedDurationMs` is clamped
          * to `cachedDurationMs` (gapless decoder tail-trim can report a
          * position slightly past the mathematical end).
          *
-         * Per D-13: emits for AUTO_TRANSITION (track played to natural end)
+         * Emits for AUTO_TRANSITION (track played to natural end)
          * AND for SEEK that crosses a media-item boundary (user pressed Next
          * mid-song = skip), and for REMOVE (the current item left the queue
          * mid-song). Intra-track seeks do not emit.
@@ -153,7 +152,7 @@ class StatsListener(
             val trackId = cachedTrackId ?: return null
             val clampedPlayed = oldPositionMs
                 .coerceAtLeast(0L)
-                .coerceAtMost(cachedDurationMs)  // Pitfall 2 — gapless tail-trim
+                .coerceAtMost(cachedDurationMs)  // gapless tail-trim
             val kind = if (PlayClassifier.isPlay(clampedPlayed, cachedDurationMs)) "play" else "skip"
             return Emission(
                 trackId = trackId,

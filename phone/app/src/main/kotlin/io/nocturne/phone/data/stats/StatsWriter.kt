@@ -5,13 +5,13 @@ import io.nocturne.phone.data.prefs.SyncPrefs
 import kotlinx.coroutines.flow.first
 
 /**
- * Phase 6 (STATS-01 / STATS-02 / D-23 / D-24): emits one StatsEvent line to
+ * Emits one StatsEvent line to
  *   `<metaTreeUri>/stats/phone-<deviceid>.jsonl`
  *
  * Hosted from `PlaybackService.serviceScope` (FGS scope — Doze-immune for file
- * writes per RESEARCH.md Pitfall 8). Delegates byte-shape + fsync discipline
- * to the shared `JsonlFileWriter` (which also updates SyncPrefs.lastStatsSyncAt
- * on every successful append — D-26).
+ * writes). Delegates byte-shape + fsync discipline to the shared
+ * `JsonlFileWriter` (which also updates SyncPrefs.lastStatsSyncAt on every
+ * successful append).
  *
  * Returns false when `metaTreeUri` is not yet provisioned (first run pre-import)
  * — the caller drops the event silently in that case.

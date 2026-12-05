@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Quick task 260430-s5u — TrackSorter unit tests (pure JVM).
+ * TrackSorter unit tests (pure JVM).
  *
  * Exercises every sort mode (Alphabetical / MostListened / RecentlyListened
  * / RecentlyDownloaded) plus the empty-input contract and the deterministic
@@ -129,9 +129,8 @@ class TrackSorterTest {
 
     @Test
     fun recently_downloaded_orders_by_date_added_desc_with_alpha_tiebreak() {
-        // Quick task 260430-vtb: dateAdded is now parsed as ISO-8601 UTC
-        // (matching the daemon's scan.c emit shape). Bare "YYYY-MM-DD" no
-        // longer parses; switched fixture to canonical "YYYY-MM-DDTHH:MM:SSZ".
+        // dateAdded is parsed as ISO-8601 UTC (matching the daemon's scan.c
+        // emit shape); bare "YYYY-MM-DD" does not parse.
         val newA = mkTrack("1", "Zulu", dateAdded = "2026-04-30T10:00:00Z", isResident = true)
         val newB = mkTrack("2", "Alpha", dateAdded = "2026-04-30T10:00:00Z", isResident = true)
         val older = mkTrack("3", "Mike", dateAdded = "2026-04-15T10:00:00Z", isResident = true)
@@ -144,7 +143,7 @@ class TrackSorterTest {
     }
 
     // -------------------------------------------------------------------------
-    // Quick task 260430-vtb Bug 2: pinnedAt overlay on RecentlyDownloaded.
+    // pinnedAt overlay on RecentlyDownloaded.
     //
     // The bulk catalog rescan stamped every track's dateAdded with a fresh
     // timestamp, drowning out the user's mental model of "this just landed
@@ -202,7 +201,7 @@ class TrackSorterTest {
     }
 
     // -------------------------------------------------------------------------
-    // Quick task 260430-wt0 Bug 3: resident-only filter on RecentlyDownloaded.
+    // Resident-only filter on RecentlyDownloaded.
     //
     // "Recently Downloaded" = tracks currently on the phone, ordered by when
     // they arrived. Non-resident catalog rows (visible-but-not-on-disk) must

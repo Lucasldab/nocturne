@@ -8,8 +8,8 @@ import kotlinx.serialization.Serializable
  * `nocturne-recommend discovery` on the desktop.
  *
  * Deliberately separate from manifest.json. The resolver only makes
- * weekly_discovery tracks RESIDENT once there are 10+ phone plays (RESOLVE-06
- * cold start), which hides them exactly when a freshly rebuilt library needs
+ * weekly_discovery tracks RESIDENT once there are 10+ phone plays (cold
+ * start), which hides them exactly when a freshly rebuilt library needs
  * them most. A pick is a suggestion, not a file — publishing it independently
  * lets this surface show picks and fetch on tap regardless of residency.
  */
@@ -29,7 +29,7 @@ data class DiscoveryPick(
     /** never_played | aged_out | adjacent_to_loved | random */
     val reason: String = "",
     val week: String = "",
-    /** Pre-built because the phone has no INTERNET permission (CROSS-01). */
+    /** Pre-built because the phone has no INTERNET permission. */
     val query: String = "",
 )
 

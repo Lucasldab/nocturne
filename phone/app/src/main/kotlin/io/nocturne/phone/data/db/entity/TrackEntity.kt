@@ -12,22 +12,21 @@ import androidx.room.PrimaryKey
 // remain available for non-entity code to express intent.
 
 /**
- * Track row. Mirrors the catalog.json shape from Phase-2's catalog publisher.
+ * Track row. Mirrors the catalog.json shape from the daemon's catalog publisher.
  *
  * - `id` is the catalog sha256 hex string (64 lowercase chars). Same identity
  *   the daemon publishes; never re-derived locally.
  * - Multi-value tag fields (`artist`, `albumArtist`, `genre`) are stored as
  *   JSON-encoded `List<String>` via [Converters].
  * - `albumId`, `albumArtistId`, `genreId` are SYNTHETIC ids derived during
- *   import (Plan 04-03). They group rows for browse axes (CAT-02). Algorithm:
+ *   import. They group rows for browse axes. Algorithm:
  *   `albumId = sha256("${albumArtist[0]} ${album.lowercase()}")`,
  *   `albumArtistId = sha256(albumArtist[0].lowercase())`,
  *   `genreId = sha256(genre[0].lowercase())` (null if genre list is empty).
  * - `searchBlob` is pre-folded (NFKD strip-marks lowercase whitespace-collapse).
- *   The accent-fold algorithm lives in CatalogImporter (Plan 04-03);
- *   TestFixtures duplicates it for unit tests.
+ *   The accent-fold algorithm is [io.nocturne.phone.data.catalog.accentFold].
  * - `isResident` is derived from manifest.json during import; `resident/...`
- *   prefix paths are flagged true. Plan 04-05 dims non-resident rows.
+ *   prefix paths are flagged true. The browser dims non-resident rows.
  */
 @Entity(
     tableName = "tracks",

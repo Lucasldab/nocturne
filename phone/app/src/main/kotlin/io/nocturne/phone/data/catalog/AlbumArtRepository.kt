@@ -23,9 +23,6 @@ import kotlinx.coroutines.withContext
  * `LruCache` keyed by albumId so a long Albums list doesn't re-read MMR per
  * scroll.
  *
- * Negative results (no first-resident-track / no embedded picture / decode
- * failure) are also cached as `null` so we don't keep re-trying the same album.
- *
  * No Coil, no external image library — single-purpose, single-format use case
  * (embedded APIC / METADATA_BLOCK_PICTURE / atom-format covers).
  */
@@ -56,8 +53,7 @@ class AlbumArtRepository(
      * Only successful loads are cached. A null result (cover sidecar not yet
      * synced from desktop) is NOT cached, so the next call retries — once
      * Syncthing delivers the file, the next composition picks it up without
-     * requiring a kill+reopen of the app. Pre-fix, null was cached forever
-     * which produced the "needed to kill the app to see covers" symptom.
+     * requiring a kill+reopen of the app.
      */
     suspend fun load(albumId: String): Bitmap? {
         cache.get(albumId)?.let { return it.bitmap }
@@ -86,7 +82,7 @@ class AlbumArtRepository(
             .removePrefix("archive/")
         val albumDirRelative = phoneRelativePath.substringBeforeLast('/', "")
         val treeDocId = DocumentsContract.getTreeDocumentId(musicTreeUri)
-        for (name in listOf("cover.jpg", "cover.png", "folder.jpg", "folder.png")) {
+        for (name in SIDECAR_NAMES) {
             val sidecarDocId = if (albumDirRelative.isEmpty()) {
                 "$treeDocId/$name"
             } else {
@@ -95,7 +91,7 @@ class AlbumArtRepository(
             val sidecarUri = DocumentsContract.buildDocumentUriUsingTree(musicTreeUri, sidecarDocId)
             val bytes = try {
                 appContext.contentResolver.openInputStream(sidecarUri)?.use { it.readBytes() }
-            } catch (e: Throwable) { null }
+            } catch (_: Throwable) { null }
             if (bytes != null) return@withContext bytes
         }
         null
@@ -133,7 +129,7 @@ class AlbumArtRepository(
             val sidecarUri = DocumentsContract.buildDocumentUriUsingTree(musicTreeUri, sidecarDocId)
             val bytes = try {
                 appContext.contentResolver.openInputStream(sidecarUri)?.use { it.readBytes() }
-            } catch (e: Throwable) {
+            } catch (_: Throwable) {
                 null
             } ?: continue
             return decodeScaled(bytes)

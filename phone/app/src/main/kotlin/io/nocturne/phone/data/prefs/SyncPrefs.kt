@@ -30,11 +30,10 @@ private val TRACK_SORT_MODE = stringPreferencesKey("track_sort_mode")
  *    delivered `catalog.json` + `manifest.json` live here). Persisted across
  *    launches so the user only picks the folder once.
  *  - `last_import_at_iso`: ISO-8601 timestamp of the last successful import.
- *    Plan 04-04 surfaces this on the import screen.
- *  - `device_id` (Phase 6): 8-char lowercase-hex token from 4 SecureRandom
+ *  - `device_id`: 8-char lowercase-hex token from 4 SecureRandom
  *    bytes — used to name JSONL files per docs/jsonl-spec.md §3.
- *  - `last_stats_sync_at_ms` (Phase 6): epoch-ms timestamp of the last
- *    successful JSONL append; surfaces in SettingsScreen (STATS-06).
+ *  - `last_stats_sync_at_ms`: epoch-ms timestamp of the last
+ *    successful JSONL append; surfaces in SettingsScreen.
  */
 class SyncPrefs(private val ctx: Context) {
     val metaTreeUri: Flow<String?> =
@@ -65,8 +64,7 @@ class SyncPrefs(private val ctx: Context) {
     }
 
     /**
-     * Phase 6 (D-21, D-22) + 260428 reinstall persistence: privacy-preserving
-     * 8-hex-char device identifier. NOT IMEI / Android ID / hostname / serial.
+     * Privacy-preserving 8-hex-char device identifier that survives reinstall. NOT IMEI / Android ID / hostname / serial.
      *
      * Lookup priority (first hit wins, all subsequent levels propagate up):
      *   1. DataStore `device_id` key — fastest, no SAF I/O.
@@ -133,7 +131,7 @@ class SyncPrefs(private val ctx: Context) {
     }
 
     /**
-     * Phase 6 (STATS-06 / D-26): epoch-ms timestamp of the last successful JSONL
+     * Epoch-ms timestamp of the last successful JSONL
      * append. Updated by JsonlFileWriter on every fsync. Read by SettingsScreen
      * to render "Last event logged: <relative time>".
      */
@@ -146,15 +144,12 @@ class SyncPrefs(private val ctx: Context) {
 
     /**
      * Storage screen: user-configurable resident-set byte budget in whole
-     * gigabytes. Default 12 GB matches the project's "default ~12GB"
-     * constraint. Range clamped to 4..32 GB on
-     * write — the slider in StorageScreen renders the same domain so
+     * gigabytes, default 12 GB. Range clamped to 4..32 GB on write — the slider in StorageScreen renders the same domain so
      * out-of-range values can only arrive via direct DataStore tampering.
      *
      * NOTE: this preference is the phone-side display target only. The
      * authoritative cap that drives rotation lives on the desktop daemon's
-     * config.toml; this value is currently advisory until a future plan
-     * pushes it back via the meta folder.
+     * config.toml; this value is advisory only.
      */
     val storageBudgetGb: Flow<Int> =
         ctx.syncDataStore.data.map { it[STORAGE_BUDGET_GB] ?: 12 }
@@ -181,7 +176,7 @@ class SyncPrefs(private val ctx: Context) {
     }
 
     /**
-     * Quick task 260430-s5u: Tracks-tab sort mode. Persisted as the enum's
+     * Tracks-tab sort mode. Persisted as the enum's
      * `persistedKey` (string) so future modes append without breaking older
      * builds; an unknown / null value falls back to [TrackSortMode.DEFAULT].
      */

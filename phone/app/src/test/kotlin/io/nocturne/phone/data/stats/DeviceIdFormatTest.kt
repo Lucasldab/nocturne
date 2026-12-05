@@ -6,12 +6,11 @@ import org.junit.Test
 import java.security.SecureRandom
 
 /**
- * Phase 6 (D-21): deviceId is exactly 8 lowercase hex chars from 4 SecureRandom bytes.
+ * deviceId is exactly 8 lowercase hex chars from 4 SecureRandom bytes.
  * NOT IMEI / Android ID / serial / hostname (per docs/jsonl-spec.md §3).
  *
  * This is a pure JVM test of the format helper. The actual production code
- * lives in SyncPrefs.deviceId() which is exercised under Robolectric in
- * later plans.
+ * lives in SyncPrefs.deviceId().
  */
 class DeviceIdFormatTest {
 

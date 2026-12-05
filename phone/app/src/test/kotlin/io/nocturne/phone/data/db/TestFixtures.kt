@@ -10,8 +10,8 @@ internal fun sha256Hex(s: String): String =
         .joinToString("") { "%02x".format(it) }
 
 /**
- * Inline accent-fold algorithm — a duplicate of the importer's algorithm
- * (Plan 04-03 owns the canonical implementation). Steps:
+ * Inline accent-fold — a simplified copy of the importer's `accentFold`
+ * (no letter spell-outs). Steps:
  *  1. NFKD normalize.
  *  2. Strip combining diacritical marks.
  *  3. lowercase(Locale.ROOT).

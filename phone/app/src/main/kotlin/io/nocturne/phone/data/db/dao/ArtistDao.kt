@@ -25,15 +25,14 @@ interface ArtistDao {
      * letter-rail's [letterFirstIndex] row indices line up byte-for-byte.
      * Used by [io.nocturne.phone.ui.browser.BrowserViewModel.artistsAll] for
      * the ArtistsScreen LazyColumn — Pager+scrollToItem cannot reach indices
-     * outside the loaded window (quick task 260430-vtb Bug 1).
+     * outside the loaded window.
      */
     @Query("SELECT * FROM artists ORDER BY name COLLATE NOCASE")
     suspend fun listAll(): List<ArtistEntity>
 
     /**
      * Room-Flow alphabetical artist list. Same ORDER BY as [pagedAll] / [listAll].
-     * Used by BrowserViewModel.artistsAll for live re-render
-     * (quick task 260430-wt0 Bug 1).
+     * Used by BrowserViewModel.artistsAll for live re-render.
      */
     @Query("SELECT * FROM artists ORDER BY name COLLATE NOCASE")
     fun flowAll(): Flow<List<ArtistEntity>>

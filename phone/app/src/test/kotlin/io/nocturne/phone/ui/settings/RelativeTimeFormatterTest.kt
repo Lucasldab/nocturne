@@ -4,8 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Phase 6 (STATS-06 / UI-SPEC Surface 3): bucket coverage for the
- * SettingsScreen "Last event logged: ..." formatter.
+ * Bucket coverage for the SettingsScreen "Last event logged: ..." formatter.
  *
  * NOW is a fixed reference (`1_750_000_000_000L`) so every case is
  * deterministic regardless of test wall-clock. The formatter itself

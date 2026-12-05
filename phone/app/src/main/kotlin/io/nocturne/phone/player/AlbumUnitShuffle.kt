@@ -7,7 +7,7 @@ import io.nocturne.phone.data.db.entity.TrackEntity
 import kotlin.random.Random
 
 /**
- * Album-unit shuffle (PLAY-08).
+ * Album-unit shuffle.
  *
  * Goal: shuffle ALBUMS as units. Within any album, tracks stay in their
  * original (track-number) order; the album order itself is randomised.
@@ -16,7 +16,7 @@ import kotlin.random.Random
  * compute per-album start indices, shuffle the album order with a seeded
  * Random, then expand back to a permutation IntArray over [0, totalTracks).
  *
- * RESEARCH.md anti-pattern note: `controller.setShuffleModeEnabled(true)`
+ * `controller.setShuffleModeEnabled(true)` alone
  * shuffles individual tracks; we override the underlying ShuffleOrder so
  * that Media3 walks the queue in our album-cohesive order while shuffle
  * mode is on.

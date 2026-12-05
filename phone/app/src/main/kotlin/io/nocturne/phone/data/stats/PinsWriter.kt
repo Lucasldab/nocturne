@@ -7,7 +7,7 @@ import io.nocturne.phone.data.prefs.SyncPrefs
 import kotlinx.coroutines.flow.first
 
 /**
- * Phase 6 (STATS-03 / D-17 / D-25): drains the `pins` table to JSONL.
+ * Drains the `pins` table to JSONL.
  *
  * Per docs/jsonl-spec.md §3, the file is `pins-phone-<deviceid>.jsonl` at the
  * TOP LEVEL of metaDir (NOT under stats/).
@@ -16,8 +16,7 @@ import kotlinx.coroutines.flow.first
  * line per row, mark synced on success. On failure leave synced = 0; the
  * next drain attempt retries.
  *
- * The drain trigger lives in the caller (PlaybackService.onCreate or future
- * WorkManager fallback per D-25). This class is a pure imperative procedure.
+ * The drain trigger lives in the caller (PlaybackService.onCreate).
  */
 class PinsWriter(
     private val pinDao: PinDao,

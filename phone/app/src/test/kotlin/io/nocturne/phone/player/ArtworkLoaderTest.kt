@@ -53,7 +53,7 @@ class ArtworkLoaderTest {
         // Robolectric's ShadowBitmapFactory may not faithfully simulate this for all
         // garbage inputs (shadow uses a stub decoder that may produce a placeholder).
         // What we CAN assert: scaleTo300 must not throw -- it must handle the case gracefully.
-        // The null-return contract for invalid bytes is verified by hardware only (PLAY-09 note).
+        // The null-return contract for invalid bytes is verified by hardware only.
         val result = ArtworkLoader.scaleTo300(ByteArray(8) { 0 })
         // result is either null (real Android) or a small JPEG (Robolectric shadow);
         // in either case the function must not throw.

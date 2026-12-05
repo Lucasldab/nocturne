@@ -41,16 +41,16 @@ enum class Stage {
  * UPSERT into Room → apply manifest residency.
  *
  * Strategy is fresh-rebuild per import: deleteAll() the four tables under a
- * single transaction, then insert in batches of 500. Phase 4 catalogs top
+ * single transaction, then insert in batches of 500. Catalogs top
  * out at ~15k rows / ~1MB; full rebuild is cheap and idempotent. Delta
  * updates can be revisited if catalog size grows past the point where
  * full-rebuild noticeably stalls the UI (probably never, given the
  * single-user scale).
  *
  * The accent-fold algorithm in [accentFold] is applied to the search blob
- * exactly once during import — there is no query-time normalisation
- * (Pitfall 5). Plan 04-06's search overlay must call the SAME [accentFold]
- * to fold its query before MATCH.
+ * exactly once during import — there is no query-time normalisation.
+ * The search overlay must call the SAME [accentFold] to fold its query
+ * before MATCH.
  */
 class CatalogImporter(private val db: NocturneDatabase) {
 
@@ -90,8 +90,8 @@ class CatalogImporter(private val db: NocturneDatabase) {
         val genres = HashMap<String, GenreAccum>()
 
         db.withTransaction {
-            // Fresh rebuild — Phase 4 strategy. Idempotence: rerunning the
-            // same catalog leaves the DB in the same final state.
+            // Fresh rebuild: rerunning the same catalog leaves the DB in the
+            // same final state.
             db.trackDao().deleteAll()
             db.albumDao().deleteAll()
             db.artistDao().deleteAll()
@@ -228,9 +228,7 @@ class CatalogImporter(private val db: NocturneDatabase) {
             )
 
             // Residency was already stamped onto each TrackEntity during the
-            // insert loop. The Stage.APPLYING_MANIFEST callback fires here
-            // for UI observability. A defensive setResidentFor pass would be
-            // redundant.
+            // insert loop; this stage only reports progress.
             progress(Stage.APPLYING_MANIFEST, residentIds.size, residentIds.size)
         }
 

@@ -4,12 +4,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * `catalog.json` shape — mirrors the Phase-2 daemon emitter's locked schema
- * (see `.planning/phases/02-daemon-foundation/02-06-PLAN.md`).
+ * `catalog.json` shape — mirrors the daemon emitter's schema.
  *
  * Decoder uses `Json { ignoreUnknownKeys = true; isLenient = false }` so the
- * daemon adding fields later does not break the phone (forward compat per
- * ARCHITECTURE.md schema-versioning rules).
+ * daemon adding fields later does not break the phone.
  */
 @Serializable
 data class CatalogJson(

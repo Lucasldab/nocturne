@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 
 /**
- * Phase 6 (D-15 / D-19 / STATS-03): like state for tracks and albums.
+ * Like state for tracks and albums.
  *
  * Composite PK (id, unit): the same id can appear once per unit
  * (e.g. a user likes both an album and one of its tracks individually).

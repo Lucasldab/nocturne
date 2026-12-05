@@ -42,8 +42,7 @@ interface TrackDao {
      * Room-Flow alphabetical track list. Same ORDER BY as [pagedAll] / [listAll]
      * so letter-rail row indices line up. Used by BrowserViewModel.tracksAlphabetical
      * — Flow ensures Room's table-change notifications reach Compose so isResident
-     * flips (catalog reconciler post-pin-pull) re-render the open screen
-     * (quick task 260430-wt0 Bug 1).
+     * flips (catalog reconciler post-pin-pull) re-render the open screen.
      */
     @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE")
     fun flowAll(): Flow<List<TrackEntity>>
@@ -52,8 +51,8 @@ interface TrackDao {
     fun pagedByAlbum(albumId: String): PagingSource<Int, TrackEntity>
 
     /**
-     * Non-paged Flow of tracks for an album. Used by AlbumDetailScreen
-     * (quick task 260430-wt0 Bug 4) — albums are bounded (~30 tracks typically),
+     * Non-paged Flow of tracks for an album. Used by AlbumDetailScreen —
+     * albums are bounded (~30 tracks typically),
      * Pager warm-up was the cold-load latency cause.
      */
     @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY discNumber, trackNumber")
@@ -63,8 +62,8 @@ interface TrackDao {
     fun pagedByArtist(artistId: String): PagingSource<Int, TrackEntity>
 
     /**
-     * Non-paged Flow of tracks for an artist. Used by ArtistDetailScreen
-     * (quick task 260430-wt0 Bug 4). ORDER BY matches [pagedByArtist].
+     * Non-paged Flow of tracks for an artist. Used by ArtistDetailScreen.
+     * ORDER BY matches [pagedByArtist].
      */
     @Query("SELECT * FROM tracks WHERE albumArtistId = :artistId ORDER BY year, album, discNumber, trackNumber")
     fun tracksByArtistFlow(artistId: String): Flow<List<TrackEntity>>
@@ -83,7 +82,7 @@ interface TrackDao {
     /**
      * Non-paged album track list for AlbumQueueBuilder.
      * Albums are bounded (typically <30 tracks) — no Paging needed for queue
-     * construction in plan 05-03 (PLAY-07).
+     * construction.
      */
     @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY discNumber, trackNumber")
     suspend fun listByAlbum(albumId: String): List<TrackEntity>

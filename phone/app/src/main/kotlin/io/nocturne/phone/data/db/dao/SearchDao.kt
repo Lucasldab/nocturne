@@ -8,8 +8,8 @@ import io.nocturne.phone.data.db.entity.TrackEntity
 interface SearchDao {
     /**
      * FTS4 typeahead. Caller is responsible for:
-     * - accent-folding the query (use the same algorithm as
-     *   CatalogImporter — Plan 04-06 owns the construction).
+     * - accent-folding the query (use the same `accentFold` as
+     *   CatalogImporter).
      * - appending `*` for prefix match (e.g. "cafe*").
      * - stripping or escaping FTS operators on hostile input.
      */

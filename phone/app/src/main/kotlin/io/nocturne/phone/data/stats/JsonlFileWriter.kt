@@ -13,17 +13,17 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 /**
- * Phase 6 (D-01..D-04, D-26): single shared SAF append+fsync writer.
+ * Single shared SAF append+fsync writer.
  *
  * StatsWriter / LikesWriter / PinsWriter are thin per-kind wrappers around
  * this class. Sharing one implementation eliminates byte-shape divergence.
  *
  * Spec discipline (docs/jsonl-spec.md §5, §6):
  *   - One JSON object per line, terminated by exactly one "\n" (LF). Hardcoded
- *     here as `"\n"`; never use the JVM platform line separator (Pitfall 4 —
- *     CRLF on Windows would silently break the spec).
+ *     here as `"\n"`; never use the JVM platform line separator (CRLF
+ *     would silently break the spec).
  *   - Open SAF with mode "wa" (append). Fall back to "rw" + seek-to-end on
- *     IllegalArgumentException (some providers don't support "wa" — Pitfall 3).
+ *     IllegalArgumentException (some providers don't support "wa").
  *   - Call android.system.Os.fsync(fileDescriptor) per event before returning.
  *     (ParcelFileDescriptor#sync() is not a public API on compileSdk 36; Os.fsync
  *     is the supported equivalent and what the JSONL spec §6 requires.)
@@ -31,9 +31,9 @@ import java.io.IOException
  *     accepts event loss under storage failure (§12).
  *
  * `Json` default config — no prettyPrint, no encodeDefaults, no naming
- * strategy. Per D-05.
+ * strategy.
  *
- * Updates SyncPrefs.lastStatsSyncAt on every successful fsync (D-26 / STATS-06).
+ * Updates SyncPrefs.lastStatsSyncAt on every successful fsync.
  */
 class JsonlFileWriter(
     private val context: Context,
@@ -54,12 +54,12 @@ class JsonlFileWriter(
         event: T,
         serializer: KSerializer<T>,
     ): Boolean {
-        val encoded = json.encodeToString(serializer, event) + "\n"  // LF only (Pitfall 4)
+        val encoded = json.encodeToString(serializer, event) + "\n"  // LF only
         val bytes = encoded.toByteArray(Charsets.UTF_8)
         val fileUri = resolveOrCreateFile(treeUri, relativePath) ?: return false
         return try {
             writeAndFsync(fileUri, bytes)
-            syncPrefs.setLastStatsSyncAt(nowMs())  // D-26
+            syncPrefs.setLastStatsSyncAt(nowMs())
             true
         } catch (e: IOException) {
             Log.w("JsonlFileWriter", "append failed for $relativePath: ${e.message}")
@@ -75,13 +75,12 @@ class JsonlFileWriter(
     }
 
     private fun writeAndFsync(fileUri: Uri, bytes: ByteArray) {
-        // Primary path: SAF "wa" mode (Pitfall 3 / D-02).
         try {
             val pfdWa: ParcelFileDescriptor? = context.contentResolver.openFileDescriptor(fileUri, "wa")
             if (pfdWa != null) {
                 try {
                     FileOutputStream(pfdWa.fileDescriptor).use { fos -> fos.write(bytes) }
-                    Os.fsync(pfdWa.fileDescriptor)  // fsync(2) — D-03
+                    Os.fsync(pfdWa.fileDescriptor)
                 } finally {
                     pfdWa.close()
                 }
@@ -98,7 +97,7 @@ class JsonlFileWriter(
                 ch.position(ch.size())
                 fos.write(bytes)
             }
-            Os.fsync(pfdRw.fileDescriptor)  // fsync(2) — D-03
+            Os.fsync(pfdRw.fileDescriptor)
         } finally {
             pfdRw.close()
         }

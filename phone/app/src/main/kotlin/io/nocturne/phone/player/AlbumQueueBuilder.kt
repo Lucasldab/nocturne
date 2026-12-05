@@ -11,7 +11,7 @@ import io.nocturne.phone.data.db.entity.TrackEntity
  * and a starting track, produce (List<MediaItem>, startIndex) ready to feed
  * MediaController.setMediaItems(items, startIndex, 0L).
  *
- * Implements PLAY-07: tap a track within an album → queue the entire album
+ * Tap a track within an album → queue the entire album
  * from that track forward. We don't truncate the queue at startTrack;
  * Media3's setMediaItems(items, startIndex, ...) starts playback at the
  * given index and the rest plays in order.

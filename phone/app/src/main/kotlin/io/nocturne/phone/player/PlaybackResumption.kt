@@ -9,7 +9,7 @@ import io.nocturne.phone.data.db.dao.TrackDao
 /**
  * Pure helper: converts a persisted SavedQueue into a
  * MediaSession.MediaItemsWithStartPosition suitable for returning from
- * MediaSession.Callback.onPlaybackResumption (PLAY-04).
+ * MediaSession.Callback.onPlaybackResumption.
  *
  * Resilient against missing tracks: if TrackDao.byId returns null for a
  * persisted mediaId, or the row is no longer resident, that slot is silently
@@ -63,10 +63,9 @@ object PlaybackResumption {
         trackDao: TrackDao,
         musicTreeUri: android.net.Uri? = null,
     ): Restored {
-        // Hydrate each mediaId, tracking the original index alongside.
         val resolved = mutableListOf<Pair<Int, MediaItem>>()
         for ((originalIdx, mediaId) in saved.mediaIds.withIndex()) {
-            val entity = trackDao.byId(mediaId) ?: continue // silently skip missing tracks
+            val entity = trackDao.byId(mediaId) ?: continue
             // Rotation can demote a track out of resident/ while the queue is
             // parked. The catalog row survives, so a residency check is the
             // only thing standing between a stale snapshot and ExoPlayer

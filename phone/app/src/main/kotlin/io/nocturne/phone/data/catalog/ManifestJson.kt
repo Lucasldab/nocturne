@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * `manifest.json` shape — Phase-3 rotate engine output. Identifies the
+ * `manifest.json` shape — the daemon's rotate output. Identifies the
  * subset of catalog tracks currently materialised on the phone (resident).
  */
 @Serializable

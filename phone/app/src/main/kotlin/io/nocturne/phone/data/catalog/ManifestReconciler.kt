@@ -168,10 +168,8 @@ object ManifestReconciler {
         // from a previous run and must be restamped even if the set matches.
         if (appliedIds == next) return
         db.trackDao().clearAllResident()
-        if (verifiedIds.isNotEmpty()) {
-            verifiedIds.chunked(CHUNK).forEach { batch ->
-                db.trackDao().setResidentFor(batch, true)
-            }
+        verifiedIds.chunked(CHUNK).forEach { batch ->
+            db.trackDao().setResidentFor(batch, true)
         }
         appliedIds = next
     }

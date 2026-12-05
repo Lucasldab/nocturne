@@ -17,27 +17,20 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
- * Persists the player's queue across process death + reboot (PLAY-04).
+ * Persists the player's queue across process death + reboot.
  *
  * Data shape: a single JSON blob under one Preferences key. The blob carries
- * a `schema_version` so future plans can evolve the shape without crashing
+ * a `schema_version` so the shape can evolve without crashing
  * older clients (forward-compat fallback to SavedQueue.EMPTY).
  *
- * Phase 5 schema_version = 1. `shuffleOrder` was added later without a
+ * schema_version = 1. `shuffleOrder` was added later without a
  * version bump: it defaults to empty, so blobs written before it existed
  * still parse (and restore with ExoPlayer's own fresh shuffle order).
  *
  * Debounce: PlaybackService is responsible for debouncing calls to saveQueue
  * (500ms via Flow.debounce) so rapid Player.Listener events coalesce into a
  * single DataStore write.
- *
- * Pattern: mirrors phone/app/src/main/kotlin/io/nocturne/phone/data/prefs/SyncPrefs.kt
- * — same suspend-fun read/write API. Unlike SyncPrefs which uses a property
- * delegate, QueueRepository takes an optional `storeName` constructor param so
- * tests can inject isolated DataStore instances (unique names per test case).
  */
-
-// Default production DataStore delegate (name = "nocturne_queue").
 private val Context.queueDataStore by preferencesDataStore(name = "nocturne_queue")
 
 @Serializable
@@ -89,7 +82,7 @@ class QueueRepository(
     /**
      * Read the persisted queue. Returns SavedQueue.EMPTY when:
      *   - no value has ever been written (first run / post-install)
-     *   - the value is not parseable JSON (corruption — T-05-06-01)
+     *   - the value is not parseable JSON (corruption)
      *   - the schema_version does not match SCHEMA_VERSION (forward-compat)
      *
      * Never throws. The on-boot resumption path MUST be crash-free.
@@ -117,7 +110,6 @@ class QueueRepository(
     /**
      * Test seam only: write a raw string under the queue key.
      * Used by QueueRepositoryTest to inject malformed or version-mismatched JSON.
-     * NOT part of the public API; only called from tests.
      */
     internal suspend fun writeRawForTest(raw: String) {
         dataStore.edit { it[QUEUE_KEY] = raw }

@@ -8,10 +8,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Phase 6 (STATS-01 / STATS-02 / D-10..D-14): exhaustive table for
+ * Exhaustive table for
  * `StatsListener.decideEmission`. Covers AUTO_TRANSITION above/below
- * threshold, SEEK across vs intra-item, gapless tail-trim clamp (Pitfall 2),
- * unresolved duration drop (Pitfall 1), missing track-id drop, and
+ * threshold, SEEK across vs intra-item, gapless tail-trim clamp,
+ * unresolved duration drop, missing track-id drop, and
  * unrelated discontinuity reasons.
  *
  * Uses `Player`/`C` constants from media3 — these are JVM constants and
@@ -74,7 +74,7 @@ class StatsListenerLogicTest {
             cachedDurationMs = 200_000L,
             cachedTrackId = "abc",
         )
-        assertEquals(200_000L, r?.playedMs)           // clamped (Pitfall 2)
+        assertEquals(200_000L, r?.playedMs)           // clamped (gapless tail-trim)
         assertEquals("play", r?.kind)
     }
 

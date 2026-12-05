@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 /**
  * Owns the MediaController <-> PlaybackService binder.
  *
- * Lifecycle (RESEARCH.md Pattern 3 / Pitfall 6):
+ * Lifecycle:
  *   - connect(): build the controller via MediaController.Builder(...).buildAsync().
  *     Result is a ListenableFuture<MediaController>; we add a directExecutor
  *     listener that publishes the controller into _controller (StateFlow).
@@ -33,11 +33,10 @@ import kotlinx.coroutines.launch
  *   - onCleared(): always disconnect (second safety net after DisposableEffect).
  *
  * The UI observes `controller` (nullable until bind completes) and disables
- * playback affordances while it's null (matches the LOADING_SENTINEL pattern
- * from AppRoot.kt — null is the "not yet bound" sentinel).
+ * playback affordances while it's null.
  *
- * T-05-03-03 mitigation: DisposableEffect in BrowserRoot pairs connect/disconnect;
- * onCleared() is the second safety net to prevent binder leaks.
+ * DisposableEffect in BrowserRoot pairs connect/disconnect; onCleared() is the
+ * second safety net to prevent binder leaks.
  */
 @OptIn(UnstableApi::class)
 class PlayerViewModel(
@@ -77,19 +76,6 @@ class PlayerViewModel(
         _controller.value = null
     }
 
-    /**
-     * PLAY-07: tap a track within an album → queue the album from that track
-     * forward. Pure delegation to AlbumQueueBuilder; the controller call is
-     * the only side effect.
-     */
-    /**
-     * Play a single track without queueing siblings (Tracks / Artist Detail tap).
-     *
-     * Tracks tab + Artist Detail use Paging 3, so the full peer list isn't
-     * available in-memory at tap time. Simplest sensible behaviour: queue
-     * exactly the tapped track and start playback. The user can build an
-     * album-context queue by going via Albums → Album Detail.
-     */
     /** DB lookup for the current MediaController item — used by NowPlaying
      *  to pull format / bitrate / size into the file-info card. */
     suspend fun getTrack(id: String): TrackEntity? =
@@ -105,6 +91,7 @@ class PlayerViewModel(
         viewModelScope.launch { container.trackIntents.didntLike(trackId) }
     }
 
+    /** Play a single track without queueing siblings. */
     fun playSingleTrack(track: TrackEntity) {
         val c = _controller.value ?: return  // not yet connected
         if (!track.isResident) {
@@ -243,6 +230,7 @@ class PlayerViewModel(
 
     fun commitUnpin(token: Long) = pendingUnpins.commit(token)
 
+    /** Tap a track within an album → queue the album from that track forward. */
     fun playAlbumFromTrack(tracks: List<TrackEntity>, startTrack: TrackEntity) {
         val c = _controller.value ?: return  // not yet connected
         if (!startTrack.isResident) {
@@ -274,14 +262,14 @@ class PlayerViewModel(
     }
 
     /**
-     * PLAY-08: enable album-unit shuffle.
+     * Enable album-unit shuffle.
      *
      * Builds the flat MediaItem list in album-cohesive shuffled order (albums
      * shuffled as units; tracks within each album stay in track-number order)
      * and queues it via setMediaItems. Setting shuffleModeEnabled = true makes
      * the UI shuffle indicator reflect state, while the queue itself already
      * encodes the album-unit permutation (avoiding ExoPlayer's per-track
-     * random shuffle which is the anti-pattern described in RESEARCH.md).
+     * random shuffle).
      *
      * Note: MediaController (IPC proxy) does not expose setShuffleOrder
      * (an ExoPlayer-only API). The album-unit order is therefore embedded
@@ -327,12 +315,7 @@ class PlayerViewModel(
     }
 
     /**
-     * PLAY-01 (repeat): cycle OFF -> ALL -> ONE -> OFF.
-     *
-     * The RepeatButton from media3-ui-compose-material3 cycles automatically
-     * when tapped, so the UI in 05-05 doesn't strictly need this — but
-     * exposing it on the VM keeps the cycle deterministic for tests and
-     * for future polish features (e.g. sleep timer that disables repeat).
+     * Cycle repeat mode OFF -> ALL -> ONE -> OFF.
      */
     fun cycleRepeat() {
         val c = _controller.value ?: return
@@ -349,10 +332,6 @@ class PlayerViewModel(
     }
 }
 
-/**
- * Manual ViewModelProvider.Factory — Phase 4/5 convention (no Hilt).
- * Mirrors BrowserVMFactory in BrowserViewModel.kt.
- */
 class PlayerVMFactory(private val container: AppContainer) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =

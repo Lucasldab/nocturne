@@ -29,8 +29,7 @@ class AccentFoldTest {
     }
 
     @Test fun ascii_whitespace_split_double_word() {
-        // Plan documents that the NBSP (U+00A0) case is a Phase 4 limitation:
-        // Java's default \\s+ does not match NBSP. catalog.json is daemon-
+        // NBSP (U+00A0) is a known limitation: Java's default \\s+ does not match NBSP. catalog.json is daemon-
         // emitted UTF-8 with normal spaces, so we test the ASCII case here.
         assertEquals("uber uber", accentFold("Über Uber"))
     }

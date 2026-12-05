@@ -14,8 +14,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import io.nocturne.phone.MainActivity
 import kotlinx.coroutines.flow.first
 import io.nocturne.phone.NocturneApp
@@ -32,28 +32,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Media3 MediaSessionService (Phase 5).
+ * Media3 MediaSessionService.
  *
  * Owns a single ExoPlayer instance configured with:
  *   - setAudioAttributes(USAGE_MEDIA + CONTENT_TYPE_MUSIC, handleAudioFocus = true)
- *     → satisfies PLAY-06 (audio focus on play, transient duck on incoming call,
- *     stop on permanent loss). Internal AudioFocusRequest is built by Media3.
- *   - handleAudioBecomingNoisy=true — satisfies PLAY-05 (BT/headphone
- *     unplug auto-pause). Media3 registers an internal BroadcastReceiver for
- *     ACTION_AUDIO_BECOMING_NOISY.
- *   - No explicit wake mode — opt-out default in Media3 1.9+ keeps wake lock
- *     active while playing; satisfies PLAY-03 (30-min background survival).
- *   - No gapless override — ExoPlayer's default-on gapless playback satisfies
- *     PLAY-02 by virtue of NOT being disabled.
+ *     → audio focus on play, transient duck on incoming call, stop on
+ *     permanent loss. Internal AudioFocusRequest is built by Media3.
+ *   - handleAudioBecomingNoisy=true — BT/headphone unplug auto-pause. Media3
+ *     registers an internal BroadcastReceiver for ACTION_AUDIO_BECOMING_NOISY.
+ *   - WAKE_MODE_LOCAL (see onCreate).
+ *   - No gapless override — ExoPlayer's gapless playback is on by default.
  *
- * Anti-patterns explicitly avoided (RESEARCH.md):
+ * Deliberately avoided:
  *   - No manual FGS promotion — MediaSessionService manages FGS lifecycle.
  *   - No custom BroadcastReceiver for becoming-noisy.
  *   - No custom AudioFocusRequest state machine.
  *
- * Plan 05-06 extensions:
- *   1. ResumptionCallback.onPlaybackResumption now reads QueueRepository via
- *      PlaybackResumption.toMediaItemsWithStartPosition (PLAY-04 reboot resumption).
+ * Queue persistence:
+ *   1. ResumptionCallback.onPlaybackResumption reads QueueRepository via
+ *      PlaybackResumption (reboot resumption).
  *   2. A Player.Listener emits queue snapshots into a Channel that is debounced
  *      500ms before writing to QueueRepository.saveQueue (avoids write storms
  *      on rapid seek / track transitions).
@@ -104,7 +101,6 @@ class PlaybackService : MediaSessionService() {
             // Released automatically on pause/stop. Local files only — no
             // network, so WAKE_MODE_LOCAL (not WAKE_MODE_NETWORK) is correct.
             .setWakeMode(C.WAKE_MODE_LOCAL)
-            // Gapless: ExoPlayer default-on satisfies the gapless contract.
             .build()
         // Keep play-next / add-to-queue meaningful with shuffle on (the
         // default order scatters inserted items at random). See QueueShuffleOrder.
@@ -204,10 +200,9 @@ class PlaybackService : MediaSessionService() {
             .setCallback(ResumptionCallback(queueRepository, trackDao, container.syncPrefs))
             .build()
 
-        // PLAY-09 + Pitfall 7: ExoPlayer parses embedded APIC frames and fires
-        // onMediaMetadataChanged with the raw art bytes. We scale them down to
-        // 300x300 JPEG q=85 (ArtworkLoader, RESEARCH.md Pitfall 5 mitigation)
-        // and re-publish via player.replaceMediaItem so the lock-screen /
+        // ExoPlayer parses embedded APIC frames and fires onMediaMetadataChanged
+        // with the raw art bytes. We scale them down to 300x300 JPEG q=85
+        // (ArtworkLoader) and re-publish via player.replaceMediaItem so the lock-screen /
         // notification surface receives Binder-IPC-safe bytes.
         player.addListener(object : Player.Listener {
             override fun onMediaMetadataChanged(metadata: MediaMetadata) {
@@ -255,7 +250,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            // --- PLAY-04: queue persistence listener ---
+            // --- queue persistence ---
             // Every salient state change emits a snapshot into queueSaveChannel.
             // The channel is CONFLATED so rapid events only keep the latest.
             // The debounce(500ms) downstream coalesces bursts into a single write.
@@ -294,16 +289,14 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
-        // Phase 6 (STATS-01 / STATS-02 / D-24): stats listener for play/skip
-        // JSONL emission. Hosted on serviceScope (FGS — Doze-immune) so writes
-        // survive when the screen is off. Writes go to the SAF tree URI from
-        // SyncPrefs.metaTreeUri; if not provisioned the writer drops events
-        // silently. Attached as a SECOND listener — the queue-persistence
-        // listener above is intentionally untouched.
+        // Play/skip JSONL emission. Hosted on serviceScope (FGS — Doze-immune)
+        // so writes survive when the screen is off. Writes go to the SAF tree
+        // URI from SyncPrefs.metaTreeUri; if not provisioned the writer drops
+        // events silently.
         val statsWriter = container.statsWriter
         player.addListener(StatsListener(player, statsWriter, serviceScope))
 
-        // Phase 6 (D-25 / STATS-03): drain any pending pin/like events on service start.
+        // Drain any pending pin/like events on service start.
         // The serviceScope (FGS) hosts the drain so it survives Doze; if metaTreeUri
         // is not yet provisioned (first run), drain returns 0 and the rows stay
         // unsynced for the next attempt.
@@ -431,9 +424,7 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * MediaSession callback that reads QueueRepository on playback resumption
-     * (e.g. reboot + media-button / BT reconnect — PLAY-04).
-     *
-     * Replaces the 05-02 stub which returned an empty queue.
+     * (e.g. reboot + media-button / BT reconnect).
      */
     private inner class ResumptionCallback(
         private val queueRepository: QueueRepository,
@@ -445,11 +436,9 @@ class PlaybackService : MediaSessionService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            // Run on the service's IO scope; wrap the result in an immediate future.
-            // Media3 calls this on the application's main thread; we hand it off to
-            // the service scope so DataStore reads don't block the main thread.
-            // Futures.submit is unavailable — use a coroutine future bridge instead.
-            val future = com.google.common.util.concurrent.SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            // Media3 calls this on the main thread; hand off to the service
+            // scope so DataStore and Room reads don't block it.
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
             serviceScope.launch {
                 try {
                     val saved = queueRepository.loadQueue()
@@ -461,7 +450,7 @@ class PlaybackService : MediaSessionService() {
                         pendingRestore = restored.takeIf { it.mediaIds.isNotEmpty() }
                     }
                     future.set(restored.items)
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     // Never propagate exceptions to Media3's callback — return empty queue.
                     future.set(
                         MediaSession.MediaItemsWithStartPosition(

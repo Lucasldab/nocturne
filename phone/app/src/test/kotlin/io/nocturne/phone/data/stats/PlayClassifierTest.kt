@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Phase 6 (STATS-01 / STATS-02 / D-12): exhaustive table for the play-vs-skip
+ * Exhaustive table for the play-vs-skip
  * threshold. Pure JVM — no Android, no Robolectric.
  *
  * Threshold = `min(durationMs / 2, 240_000)`. Tracks under 8 minutes use the

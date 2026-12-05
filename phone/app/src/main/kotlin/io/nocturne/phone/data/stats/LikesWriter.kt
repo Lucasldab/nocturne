@@ -7,7 +7,7 @@ import io.nocturne.phone.data.prefs.SyncPrefs
 import kotlinx.coroutines.flow.first
 
 /**
- * Phase 6 (STATS-03 / D-15 / D-25): drains the `likes` table to JSONL.
+ * Drains the `likes` table to JSONL.
  *
  * Per docs/jsonl-spec.md §3, the file is `likes-phone-<deviceid>.jsonl` at
  * the TOP LEVEL of metaDir (NOT under stats/).
@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.first
  * Two entry points:
  *   - `record(id, unit, liked)`: upsert + drain — atomic from the UI's
  *     point of view; the caller does not need a separate drain step.
- *   - `drain()`: explicit drain (call from PlaybackService.onCreate or future
- *     WorkManager fallback to cover events created while service was dead).
+ *   - `drain()`: explicit drain (called from PlaybackService.onCreate to
+ *     cover events created while the service was dead).
  */
 class LikesWriter(
     private val likeDao: LikeDao,
@@ -37,11 +37,11 @@ class LikesWriter(
                 synced = false,
             ),
         )
-        return drain() > 0 || syncPrefs.metaTreeUri.first() == null
         // If metaTreeUri is null, the row stays in DB; a later drain (when the
         // user grants the SAF tree URI in first-run) will pick it up. We return
         // true in that case so the UI does not show an error — the local row
         // is durable and the JSONL emission is deferred, not lost.
+        return drain() > 0 || syncPrefs.metaTreeUri.first() == null
     }
 
     suspend fun drain(): Int {

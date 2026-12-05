@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -272,7 +271,7 @@ private class QueueDrag(private val listState: LazyListState) {
         private set
     var offset by mutableFloatStateOf(0f)
         private set
-    var order by mutableStateOf<SnapshotStateList<Int>?>(null)
+    var order by mutableStateOf<List<Int>?>(null)
         private set
     private var fromIndex = -1
 
@@ -287,7 +286,7 @@ private class QueueDrag(private val listState: LazyListState) {
 
     fun dragBy(dy: Float, snap: QueueSnap) {
         val k = key ?: return
-        val list = order ?: return
+        val list = order as? MutableList<Int> ?: return
         offset += dy
         val visible = listState.layoutInfo.visibleItemsInfo
         val cur = visible.firstOrNull { it.key == k } ?: return

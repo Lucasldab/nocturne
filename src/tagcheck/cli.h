@@ -6,7 +6,7 @@
 #define TAGCHECK_DEFAULT_LIBRARY  "/home/lucas/music/library"
 #define TAGCHECK_DEFAULT_QUARANTINE "/home/lucas/music/quarantine"
 
-/* Exit codes per CONTEXT decisions:
+/* Exit codes:
  *   0 = all tracks pass canonical schema
  *   1 = some tracks failed (report only)
  *   2 = some tracks quarantined
@@ -32,7 +32,7 @@ struct cli_opts {
  * (after printing usage to stderr). */
 int cli_parse(int argc, char **argv, struct cli_opts *opts);
 
-/* Print usage to the given stream (stdout for --help, stderr for errors). */
+/* Print usage to stderr. */
 void cli_print_usage(const char *progname);
 
 /* Project version string, baked at compile time. */

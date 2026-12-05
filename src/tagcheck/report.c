@@ -8,9 +8,8 @@
  *           records_buf during report_add; emits the full document at
  *           report_emit.
  *
- * Hand-rolled JSON: we do not pull Jansson into Phase 1's CLI utility —
- * Phase 2's daemon will use it for the wire format. For ~50 lines of
- * structured output here, a small json_escape() + fprintf() pattern keeps
+ * Hand-rolled JSON: the tagcheck CLI does not link Jansson (the daemon
+ * does). For ~50 lines of structured output here, a small json_escape() + fprintf() pattern keeps
  * the binary tiny and the build fast.
  *
  * Memory: every snapshot owns its `path` and the `detail` field of each

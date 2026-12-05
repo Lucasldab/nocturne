@@ -7,7 +7,7 @@
  *   2 (TAGCHECK_EXIT_QUARANTINED)    — some tracks quarantined (or would be in --dry-run)
  *   3 (TAGCHECK_EXIT_ERROR)          — library inaccessible / TagLib error / usage error
  *
- * Exit-code matrix (locked CONTEXT decision):
+ * Exit-code matrix:
  *   --quarantine?   failed_count   moved_count   |  exit
  *   no              0              —             |  0
  *   no              >0             —             |  1
@@ -15,8 +15,6 @@
  *   yes (real)      >0             >0            |  2
  *   yes (dry-run)   0              0             |  0
  *   yes (dry-run)   >0             >0            |  2  (preview signal: action would happen)
- *
- * See .planning/phases/01-tag-baseline/CONTEXT.md.
  */
 
 #define _GNU_SOURCE
@@ -195,13 +193,11 @@ int main(int argc, char **argv)
     /* TagLib unicode: force UTF-8 returns even on legacy v2.3 tags. */
     taglib_set_strings_unicode((BOOL)1);
 
-    /* Reporter setup. */
     struct report_summary summary;
     report_summary_init(&summary,
                         opts.emit_json ? REPORT_FORMAT_JSON : REPORT_FORMAT_TEXT,
                         stdout);
 
-    /* Quarantine setup (only if --quarantine). */
     struct quarantine_ctx qctx;
     bool qctx_active = false;
     int exit_code = TAGCHECK_EXIT_OK;

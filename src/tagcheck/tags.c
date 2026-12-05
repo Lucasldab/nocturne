@@ -10,16 +10,15 @@
  *   - taglib_complex_property_keys() returns a char** freed via
  *     taglib_complex_property_free_keys().
  *
- * Multi-value detection (TAG-03):
+ * Multi-value detection:
  *   We use the SIMPLE properties API — taglib_property_get(file, "ARTIST") —
  *   which returns a NULL-terminated array of strings, one per text-frame
  *   value (ID3v2 TPE1 multiple frames; Vorbis ARTIST multiple comments).
  *   The complex-properties API in TagLib 2.x is targeted at structured
- *   payloads (PICTURE etc.) and overkill here. (Plan said "complex"; the
- *   simple-property API is the documented primitive for multi-value text
- *   frames — recorded as a deviation in 01-02-SUMMARY.md.)
+ *   payloads (PICTURE etc.) and overkill here; the simple-property API is
+ *   the documented primitive for multi-value text frames.
  *
- * Out of scope (Pitfall 17/580): we never request the PICTURE complex
+ * Out of scope: we never request the PICTURE complex
  *   property. Album-art bytes can be megabytes per file; skipping them
  *   keeps memory bounded by tag-text size.
  */
@@ -147,7 +146,6 @@ static void enrich_field_from_property(struct tag_field *f,
     char **vals = taglib_property_get(file, prop_key);
     if (!vals) return;
 
-    /* Count non-NULL entries. */
     size_t count = 0;
     while (vals[count] != NULL) count++;
 
@@ -274,7 +272,6 @@ struct tag_record *tags_extract(const char *path)
 
 static void tag_field_free(struct tag_field *f)
 {
-    if (!f) return;
     free(f->value);
     f->value = NULL;
     f->present = false;

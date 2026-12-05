@@ -17,14 +17,14 @@
  *       FTS_DNR/FTS_ERR/FTS_NS → log + count as taglib_open_failures and
  *                                continue. Partial walk > aborted walk.
  *
- * Pitfall 21 hygiene: statfs() the root, warn on NFS / FUSE / CIFS. The
- *   walker is read-only so we don't refuse — only the future nocturned
- *   daemon (Phase 2) refuses on those filesystems because of inotify.
+ * Network filesystems: statfs() the root, warn on NFS / FUSE / CIFS. The
+ *   walker is read-only so we don't refuse — only the nocturned daemon
+ *   refuses on those filesystems because of inotify.
  *
- * Pitfall 18 (file-replace race): TagLib does its own fstat-equivalent on
- *   open; we don't add redundant guards.
+ * File-replace race: TagLib does its own fstat-equivalent on open; we
+ *   don't add redundant guards.
  *
- * Pitfall 22: paths in error messages use %.*s with explicit length.
+ * Paths in error messages use %.*s with explicit length.
  */
 
 #define _GNU_SOURCE
@@ -49,7 +49,6 @@
  * Both must be absolute. Returns true if candidate == root or is a child. */
 static bool path_under_root(const char *candidate, const char *root)
 {
-    if (!candidate || !root) return false;
     size_t rl = strlen(root);
     if (rl == 0) return false;
     if (strncmp(candidate, root, rl) != 0) return false;
@@ -65,7 +64,6 @@ static bool path_under_root(const char *candidate, const char *root)
 /* Return true if the basename of `path` starts with '.'. */
 static bool basename_is_dotfile(const char *path)
 {
-    if (!path) return false;
     const char *slash = strrchr(path, '/');
     const char *base = slash ? slash + 1 : path;
     return base[0] == '.';
@@ -148,7 +146,6 @@ int walker_walk_filtered(const char *root,
         return 1;
     }
 
-    /* Verify it's a directory. */
     struct stat st;
     if (stat(root_real, &st) != 0 || !S_ISDIR(st.st_mode)) {
         fprintf(stderr,

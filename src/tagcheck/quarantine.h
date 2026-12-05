@@ -37,9 +37,8 @@ int quarantine_init(struct quarantine_ctx *ctx,
  * Returns 0 on success, non-zero on failure. */
 int quarantine_create_dir(const char *quarantine_path);
 
-/* Decide whether a check_result should be quarantined.
- * Per locked rule: only schema FAILs (TAG-01 violations). FLAGs
- * (multi-value concatenation suspects) are NOT moved. */
+/* Decide whether a check_result should be quarantined. Only schema FAILs
+ * move; FLAGs (multi-value concatenation suspects) are NOT moved. */
 bool quarantine_should_move(const struct check_result *cr);
 
 /* Move (rename) the file referenced by cr->rec->path into the quarantine

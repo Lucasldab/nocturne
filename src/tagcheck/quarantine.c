@@ -1,7 +1,7 @@
 /*
  * quarantine.c — atomic-rename quarantine + append-only log.
  *
- * Locked behaviours from CONTEXT:
+ * Behaviours:
  *   - rename(2) only — no copy fallback. EXDEV refused with clear error.
  *   - Refuse if quarantine dir missing → "run with --init-quarantine first".
  *   - Refuse if quarantine_root is under library_root (would re-quarantine
@@ -12,13 +12,13 @@
  *   - Multi-value FLAGs do NOT move — quarantine_should_move returns
  *     true ONLY for any_fail (which includes tag_read_failed).
  *
- * Pitfall mitigations:
- *   18 (file-replace race): rename(2) is atomic. We stat-then-rename for
- *      collision detection; the gap can produce an unnecessary `.dup`
- *      suffix but never silent overwrite.
- *   19 (TOCTOU on log rewrites): O_APPEND ensures atomic per-write
- *      append within the process; flock fences across processes.
- *   22 (path-bytes hygiene): every path-bearing message uses %.*s.
+ * Races and hygiene:
+ *   File-replace race: rename(2) is atomic. We stat-then-rename for
+ *     collision detection; the gap can produce an unnecessary `.dup`
+ *     suffix but never silent overwrite.
+ *   TOCTOU on log rewrites: O_APPEND ensures atomic per-write append
+ *     within the process; flock fences across processes.
+ *   Path-bytes hygiene: every path-bearing message uses %.*s.
  */
 
 #define _GNU_SOURCE
@@ -200,8 +200,7 @@ int quarantine_init(struct quarantine_ctx *ctx,
 
 bool quarantine_should_move(const struct check_result *cr)
 {
-    if (!cr) return false;
-    /* Locked rule: only schema FAILs (and tag_read_failed) move. Multi-value
+    /* Only schema FAILs (and tag_read_failed) move. Multi-value
      * FLAGs are advisory only. cr->any_fail is set true for both FAIL issues
      * and tag_read_failed (see check.c). */
     return cr->any_fail || cr->tag_read_failed;
@@ -211,13 +210,10 @@ bool quarantine_should_move(const struct check_result *cr)
  * EEXIST as success, mode 0700 throughout. Returns 0 on success. */
 static int mkdir_p_for_file(const char *target_path)
 {
-    if (!target_path) return -1;
     char *copy = strdup(target_path);
     if (!copy) return -1;
     char *dir = dirname(copy);  /* may modify `copy` on glibc */
-    if (!dir) { free(copy); return -1; }
 
-    /* Walk components and mkdir each. */
     char *partial = strdup(dir);
     if (!partial) { free(copy); return -1; }
 
@@ -255,7 +251,7 @@ static int mkdir_p_for_file(const char *target_path)
  * Caller frees. Returns NULL on OOM. */
 static char *reasons_join(const struct check_result *cr)
 {
-    if (!cr || cr->issue_count == 0) return strdup("");
+    if (cr->issue_count == 0) return strdup("");
     /* Worst-case length: sum of code lengths + commas. */
     size_t cap = 1;
     for (size_t i = 0; i < cr->issue_count; i++) {
@@ -271,16 +267,13 @@ static char *reasons_join(const struct check_result *cr)
         if (cr->issues[i].severity != CHECK_FAIL) continue;
         const char *code = cr->issues[i].code;
         if (!code) continue;
-        /* Already present? */
         if (off > 0) {
-            char needle[128];
-            snprintf(needle, sizeof(needle), "%s", code);
             char *hay = buf;
             bool dup = false;
-            while ((hay = strstr(hay, needle)) != NULL) {
+            while ((hay = strstr(hay, code)) != NULL) {
                 /* Confirm word-bounded match. */
                 bool left_ok = (hay == buf || *(hay - 1) == ',');
-                size_t nl = strlen(needle);
+                size_t nl = strlen(code);
                 bool right_ok = (hay[nl] == '\0' || hay[nl] == ',');
                 if (left_ok && right_ok) { dup = true; break; }
                 hay++;
@@ -307,7 +300,6 @@ static char *compute_target(const char *src,
                             const char *quar_root,
                             const char **rel_out)
 {
-    if (!src || !lib_root || !quar_root) return NULL;
     size_t lib_len = strlen(lib_root);
     if (strncmp(src, lib_root, lib_len) != 0) return NULL;
     /* Boundary: src[lib_len] must be '/' or '\0'. */
@@ -327,13 +319,8 @@ static char *compute_target(const char *src,
  * (caller frees) or NULL on failure. */
 static char *resolve_collision(const char *target)
 {
-    if (!target) return NULL;
     struct stat st;
-    if (lstat(target, &st) != 0) {
-        /* Doesn't exist — original target wins. */
-        if (errno == ENOENT) return strdup(target);
-        return strdup(target);
-    }
+    if (lstat(target, &st) != 0) return strdup(target);
 
     for (int attempt = 0; attempt < 16; attempt++) {
         char *candidate = NULL;
@@ -358,9 +345,8 @@ static char *resolve_collision(const char *target)
 
 int quarantine_move(struct quarantine_ctx *ctx, const struct check_result *cr)
 {
-    if (!ctx || !cr || !cr->rec || !cr->rec->path) {
-        return 1;
-    }
+    /* rec->path is NULL when tags_extract's strdup failed. */
+    if (!cr->rec->path) return 1;
     const char *src = cr->rec->path;
 
     const char *rel = NULL;

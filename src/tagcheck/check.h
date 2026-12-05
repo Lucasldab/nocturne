@@ -6,7 +6,7 @@
 
 #include "tags.h"
 
-/* Each canonical field that must be present per TAG-01. */
+/* Each canonical field that must be present. */
 enum canonical_field {
     FIELD_TITLE = 0,
     FIELD_ARTIST,
@@ -21,8 +21,7 @@ enum canonical_field {
 
 const char *canonical_field_name(enum canonical_field f);
 
-/* Reasons a track can fail the canonical check (TAG-01) or be flagged for
- * repair (TAG-03).
+/* Reasons a track can fail the canonical check or be flagged for repair.
  *
  *   "fail" = pushes exit code to 1 and (with --quarantine) moves the file.
  *   "flag" = advisory; surfaced in report but does not change exit code or
@@ -30,9 +29,9 @@ const char *canonical_field_name(enum canonical_field f);
  */
 enum check_severity {
     CHECK_OK = 0,
-    CHECK_FLAG,    /* Multi-value concatenation suspected — TAG-03 advisory */
+    CHECK_FLAG,    /* Multi-value concatenation suspected — advisory */
     CHECK_FAIL     /* Missing canonical field, wrong encoding, or wrong
-                     ID3 version — TAG-01 */
+                     ID3 version */
 };
 
 struct check_issue {

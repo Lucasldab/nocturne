@@ -1,11 +1,11 @@
 /*
- * check.c — canonical-schema checker (TAG-01) + multi-value heuristic (TAG-03).
+ * check.c — canonical-schema checker + multi-value heuristic.
  *
  * Pure: given a `tag_record`, produces a deterministic `check_result`. Does
  * not touch the filesystem or call into TagLib — those happened upstream
  * in tags.c / walker.c.
  *
- * Multi-value heuristic separators (locked CONTEXT decision):
+ * Multi-value heuristic separators:
  *   ';'         literal semicolon
  *   '/'         literal forward slash      [false-positive: "AC/DC"]
  *   ' & '       ampersand with surrounding spaces
@@ -49,7 +49,6 @@ const char *canonical_field_name(enum canonical_field f)
 static const struct tag_field *field_lookup(const struct tag_record *rec,
                                             enum canonical_field f)
 {
-    if (!rec) return NULL;
     switch (f) {
     case FIELD_TITLE:        return &rec->title;
     case FIELD_ARTIST:       return &rec->artist;
@@ -120,7 +119,6 @@ static char *fmt_detail(const char *fmt, ...)
 
 void check_canonical(const struct tag_record *rec, struct check_result *out)
 {
-    /* Caller-provided out is expected zero-initialised. Ensure that. */
     out->rec = rec;
     out->tag_read_failed = false;
     out->any_fail = false;
@@ -140,7 +138,7 @@ void check_canonical(const struct tag_record *rec, struct check_result *out)
         return;
     }
 
-    /* --- Encoding / version check (TAG-01). --- */
+    /* --- Encoding / version check. --- */
     if (rec->format == AUDIO_FORMAT_MP3) {
         if (rec->id3_version != 4) {
             issues_push(out, CHECK_FAIL, FIELD_COUNT, "id3_not_v24",
@@ -153,10 +151,9 @@ void check_canonical(const struct tag_record *rec, struct check_result *out)
     }
     /* FLAC / OPUS / OGG / MP4: spec-mandated UTF-8; no extra check needed. */
 
-    /* --- Per-field presence check (TAG-01). --- */
+    /* --- Per-field presence check. --- */
     for (enum canonical_field f = FIELD_TITLE; f < FIELD_COUNT; f++) {
         const struct tag_field *tf = field_lookup(rec, f);
-        if (!tf) continue;
         bool absent = (!tf->present || tf->value == NULL ||
                        tf->value[0] == '\0');
         if (absent) {
@@ -166,20 +163,19 @@ void check_canonical(const struct tag_record *rec, struct check_result *out)
         }
     }
 
-    /* --- Multi-value heuristic (TAG-03) — ARTIST and GENRE only. --- */
+    /* --- Multi-value heuristic — ARTIST and GENRE only. --- */
     enum canonical_field heur_fields[] = { FIELD_ARTIST, FIELD_GENRE };
     for (size_t i = 0; i < sizeof(heur_fields) / sizeof(heur_fields[0]); i++) {
         enum canonical_field f = heur_fields[i];
         const struct tag_field *tf = field_lookup(rec, f);
-        if (!tf || !tf->present || !tf->value) continue;
+        if (!tf->present || !tf->value) continue;
 
         if (tf->is_multi_value_canonical) continue; /* canonical → no flag */
 
         if (check_looks_concatenated_multi_value(tf->value)) {
             /* Truncate displayed value to 80 chars in the detail string. */
             char snippet[96];
-            snprintf(snippet, sizeof(snippet), "%.80s",
-                     tf->value ? tf->value : "");
+            snprintf(snippet, sizeof(snippet), "%.80s", tf->value);
             issues_push(out, CHECK_FLAG, f, "concat_multi_value",
                         fmt_detail("value '%s' looks concatenated; consider "
                                    "re-tagging as multi-value", snippet));

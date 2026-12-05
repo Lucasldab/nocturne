@@ -151,16 +151,16 @@ race but bounds the exposure to 30 seconds instead of 300.
 
 ---
 
-## RACE-04 — rotate.c unlink/DB update non-atomicity: track disappears on crash between steps
+## RACE-04 — library_files.c unlink/DB update non-atomicity: track disappears on crash between steps
 
 **Severity:** LOW — requires a crash mid-rotate; no Syncthing trigger needed, but
 Syncthing's concurrent rescan POST makes this window more likely to be observed
 
 **Files/Lines:**
-- `src/nocturned/rotate.c:603` — `link(archive/X, resident/X)`
-- `src/nocturned/rotate.c:651` — `unlink(archive/X)` (source removed)
-- `src/nocturned/rotate.c:659` — `track_repo_update_path(db, sha, resident/X)` (not yet run)
-- `src/nocturned/rotate.c:17-25` — comment acknowledges partial-atomicity and retry-convergence
+- `src/nocturned/library_files.c` `move_one` — `link(archive/X, resident/X)`
+- `src/nocturned/library_files.c` `move_one` — `unlink(archive/X)` (source removed)
+- `src/nocturned/library_files.c` `move_one` — `track_repo_update_path(db, sha, resident/X)` (not yet run)
+- `src/nocturned/library_files.c` header — comment acknowledges partial-atomicity and retry-convergence
 
 **Sequence (crash path):**
 ```
@@ -174,7 +174,7 @@ Syncthing's concurrent rescan POST makes this window more likely to be observed
 - `lookup_track_path()` returns `archive/X`.
 - `swap_segment(library_root, archive/X, "archive", "resident")` → `resident/X`.
 - `link(archive/X, resident/X)` → **ENOENT** (archive/X was already unlinked).
-- Not EEXIST, not EXDEV → error branch at `rotate.c:642`: logs error, increments
+- Not EEXIST, not EXDEV → error branch in `move_one`: logs error, increments
   `out->errors`, returns -1.
 - Track is stuck: it exists at `resident/X` on disk but DB thinks it's at `archive/X`.
   The manifest never lists it; Syncthing never syncs it to phone.
@@ -242,5 +242,5 @@ if (stat(abs_path, &st) == 0 && old_offset > (long long)st.st_size) {
 | RACE-01 | `nocturne-pin-cycle.path:12-13`         | Syncthing .tmp creation fires trigger early; mtime tie | HIGH | After 15-min timer | Nanosecond mtime or .tmp sentinel  |
 | RACE-02 | `ingest.c:535`, `jsonl.c:130`           | ingest opens stale inode during rename | MEDIUM | On next PathChanged (if gate passes) | Fix RACE-01 gate check             |
 | RACE-03 | `nocturne-cycle.service:9,13`, `watch.c:437` | inotify gap during stop/start | MEDIUM | After 300-s periodic rescan  | Post-cycle subtree scan of `resident/` |
-| RACE-04 | `rotate.c:603,651,659`                  | crash between unlink and DB update   | LOW      | No (track stuck)              | Pending-move log row or ENOENT recovery |
+| RACE-04 | `library_files.c` `move_one`            | crash between unlink and DB update   | LOW      | No (track stuck)              | Pending-move log row or ENOENT recovery |
 | RACE-05 | `ingest.c:533`, `jsonl.c:132`           | JSONL truncated (phone reinstall)    | LOW      | No (offset stuck)             | `old_offset > st.st_size → reset`  |

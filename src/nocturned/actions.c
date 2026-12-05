@@ -29,6 +29,7 @@
  *     so re-imports (e.g. streamrip re-running the same Spotify CSV) skip
  *   - When that was the album's last audio, its cover and the emptied album
  *     and artist folders go too. Nothing else would ever remove them.
+ *     library_files owns the files; this module owns the rows.
  *   - The beets row is not touched: nocturned knows nothing about beets.
  *     music-import runs music-prune-orphans before each import.
  *
@@ -40,10 +41,9 @@
 
 #include "actions.h"
 #include "db.h"
-#include "rotate.h"
+#include "library_files.h"
 #include "track_repo.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,19 +75,6 @@ static char *fetch_text(struct sqlite3 *raw, const char *sql, const char *bind)
     }
     sqlite3_finalize(st);
     return out;
-}
-
-static long long fetch_size_bytes(struct sqlite3 *raw, const char *sha)
-{
-    sqlite3_stmt *st = NULL;
-    if (sqlite3_prepare_v2(raw,
-            "SELECT size_bytes FROM tracks WHERE sha256=?",
-            -1, &st, NULL) != SQLITE_OK) return 0;
-    sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
-    long long n = 0;
-    if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int64(st, 0);
-    sqlite3_finalize(st);
-    return n;
 }
 
 int unsync_track(struct nocturne_db *db, const char *sha, struct action_stats *out)
@@ -125,165 +112,64 @@ int unsync_track(struct nocturne_db *db, const char *sha, struct action_stats *o
     return 0;
 }
 
-/* rmdir a track's album and artist folders if empty. Stops there, so the
- * library's last track cannot take archive/ with it. Best-effort. */
-static void prune_empty_dirs(const char *path)
+/* Blacklist + tracks-row delete as one atomic unit. SAVEPOINT (not
+ * BEGIN) so it nests safely: this runs bare from the `delete` CLI but
+ * already inside ingest's BEGIN IMMEDIATE when driven by phone JSONL.
+ * Blacklist FIRST so a racing scan tick can't re-add the sha in the gap
+ * between delete and commit.
+ *
+ * The DELETE FROM tracks fans out automatically: plays/residency_state/
+ * manifest_current/weekly_discovery_picks via ON DELETE CASCADE, and the
+ * no-FK companions pins/likes/unsync_overrides via the AFTER DELETE
+ * trigger trg_tracks_after_delete_cleanup (schema v8) — same statement,
+ * same transaction, so no orphan rows survive regardless of call path. */
+static int blacklist_and_forget(struct nocturne_db *db, const char *sha, void *ctx)
 {
-    char *dup = strdup(path);
-    if (!dup) return;
-    char *slash = strrchr(dup, '/');
-    for (int level = 0; level < 2 && slash && slash > dup; level++) {
-        *slash = '\0';
-        if (rmdir(dup) != 0) break;  /* not empty / no perms */
-        slash = strrchr(dup, '/');
-    }
-    free(dup);
-}
+    struct action_stats *out = ctx;
+    struct sqlite3 *raw = db_handle(db);
+    char iso[40]; iso_now_buf(iso);
 
-static int is_cover_sidecar(const char *name)
-{
-    for (int i = 0; COVER_SIDECAR_NAMES[i]; i++)
-        if (strcmp(name, COVER_SIDECAR_NAMES[i]) == 0) return 1;
+    if (sqlite3_exec(raw, "SAVEPOINT del_track", NULL, NULL, NULL) != SQLITE_OK) {
+        out->errors++; return -1;
+    }
+    int failed = 0;
+
+    sqlite3_stmt *st = NULL;
+    sqlite3_prepare_v2(raw,
+        "INSERT INTO track_blacklist (sha256, reason, added_at) "
+        "VALUES (?, 'didnt_like', ?) "
+        "ON CONFLICT(sha256) DO UPDATE SET added_at=excluded.added_at",
+        -1, &st, NULL);
+    sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 2, iso, -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(st) != SQLITE_DONE) failed = 1;
+    sqlite3_finalize(st);
+
+    if (!failed) {
+        st = NULL;
+        sqlite3_prepare_v2(raw, "DELETE FROM tracks WHERE sha256=?", -1, &st, NULL);
+        sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(st) != SQLITE_DONE) failed = 1;
+        sqlite3_finalize(st);
+    }
+
+    if (failed) {
+        sqlite3_exec(raw, "ROLLBACK TO del_track", NULL, NULL, NULL);
+        sqlite3_exec(raw, "RELEASE del_track", NULL, NULL, NULL);
+        out->errors++; return -1;
+    }
+    sqlite3_exec(raw, "RELEASE del_track", NULL, NULL, NULL);
     return 0;
-}
-
-/* A missing folder counts as holding only covers; an unreadable one does not. */
-static int holds_only_covers(const char *dir)
-{
-    DIR *d = opendir(dir);
-    if (!d) return errno == ENOENT;
-    int only = 1;
-    struct dirent *de;
-    while (only && (de = readdir(d)) != NULL) {
-        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
-        only = is_cover_sidecar(de->d_name);
-    }
-    closedir(d);
-    return only;
-}
-
-/* `dir` with its /archive/ segment swapped for /resident/; NULL if it has none. */
-static char *resident_twin(const char *dir)
-{
-    static const char seg[] = "/archive/";
-    const char *at = strstr(dir, seg);
-    if (!at) return NULL;
-    char *out = NULL;
-    if (asprintf(&out, "%.*s/resident/%s", (int) (at - dir), dir,
-                 at + sizeof(seg) - 1) < 0)
-        return NULL;
-    return out;
-}
-
-/* After `track_path` is gone: if only covers remain beside it, remove them and
- * the emptied album and artist folders. Anything we do not recognise keeps the
- * folder. Without transcoding, rotate moves promoted tracks into resident/, so
- * an archive folder holding only a cover can still be a live album: its
- * resident twin has to be clear too. Best-effort. */
-static void remove_album_leftovers(const char *track_path)
-{
-    const char *slash = strrchr(track_path, '/');
-    if (!slash || slash == track_path) return;
-    char *dir = strndup(track_path, (size_t) (slash - track_path));
-    if (!dir) return;
-    char *twin = resident_twin(dir);
-    if (holds_only_covers(dir) && (!twin || holds_only_covers(twin))) {
-        for (int i = 0; COVER_SIDECAR_NAMES[i]; i++) {
-            char *cover = NULL;
-            if (asprintf(&cover, "%s/%s", dir, COVER_SIDECAR_NAMES[i]) < 0) continue;
-            unlink(cover);
-            free(cover);
-        }
-        prune_empty_dirs(track_path);
-    }
-    free(twin);
-    free(dir);
 }
 
 int delete_track_everywhere(struct nocturne_db *db, const char *sha,
                             struct action_stats *out)
 {
     if (!db || !sha || !out) return -1;
-    struct sqlite3 *raw = db_handle(db);
-    if (!raw) return -1;
-    char iso[40]; iso_now_buf(iso);
-
-    long long size = fetch_size_bytes(raw, sha);
-
-    char *archive_path = fetch_text(raw, "SELECT path FROM tracks WHERE sha256=?", sha);
-    char *transcode_path = fetch_text(raw,
-        "SELECT transcode_path FROM residency_state WHERE sha256=?", sha);
-
-    /* Unlink files (ENOENT non-fatal — file may already be gone). */
-    if (archive_path) {
-        if (unlink(archive_path) == 0) {
-            out->files_removed++;
-            out->bytes_freed += size;
-        } else if (errno != ENOENT) {
-            fprintf(stderr, "delete: unlink(%s): %s\n", archive_path, strerror(errno));
-            out->errors++;
-        }
-    }
-    if (transcode_path) {
-        if (unlink(transcode_path) == 0) {
-            out->files_removed++;
-            /* transcode size lookup is in the row we're about to drop; let it go */
-        } else if (errno != ENOENT) {
-            fprintf(stderr, "delete: unlink(%s): %s\n", transcode_path, strerror(errno));
-            out->errors++;
-        }
-    }
-
-    /* Blacklist + tracks-row delete as one atomic unit. SAVEPOINT (not
-     * BEGIN) so it nests safely: this runs bare from the `delete` CLI but
-     * already inside ingest's BEGIN IMMEDIATE when driven by phone JSONL.
-     * Blacklist FIRST so a racing scan tick can't re-add the sha in the gap
-     * between delete and commit.
-     *
-     * The DELETE FROM tracks fans out automatically: plays/residency_state/
-     * manifest_current/weekly_discovery_picks via ON DELETE CASCADE, and the
-     * no-FK companions pins/likes/unsync_overrides via the AFTER DELETE
-     * trigger trg_tracks_after_delete_cleanup (schema v8) — same statement,
-     * same transaction, so no orphan rows survive regardless of call path. */
-    {
-        if (sqlite3_exec(raw, "SAVEPOINT del_track", NULL, NULL, NULL) != SQLITE_OK) {
-            free(archive_path); free(transcode_path);
-            out->errors++; return -1;
-        }
-        int failed = 0;
-
-        sqlite3_stmt *st = NULL;
-        sqlite3_prepare_v2(raw,
-            "INSERT INTO track_blacklist (sha256, reason, added_at) "
-            "VALUES (?, 'didnt_like', ?) "
-            "ON CONFLICT(sha256) DO UPDATE SET added_at=excluded.added_at",
-            -1, &st, NULL);
-        sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(st, 2, iso, -1, SQLITE_TRANSIENT);
-        if (sqlite3_step(st) != SQLITE_DONE) failed = 1;
-        sqlite3_finalize(st);
-
-        if (!failed) {
-            st = NULL;
-            sqlite3_prepare_v2(raw, "DELETE FROM tracks WHERE sha256=?", -1, &st, NULL);
-            sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
-            if (sqlite3_step(st) != SQLITE_DONE) failed = 1;
-            sqlite3_finalize(st);
-        }
-
-        if (failed) {
-            sqlite3_exec(raw, "ROLLBACK TO del_track", NULL, NULL, NULL);
-            sqlite3_exec(raw, "RELEASE del_track", NULL, NULL, NULL);
-            free(archive_path); free(transcode_path);
-            out->errors++; return -1;
-        }
-        sqlite3_exec(raw, "RELEASE del_track", NULL, NULL, NULL);
-    }
-
-    if (archive_path) remove_album_leftovers(archive_path);
-
+    if (!db_handle(db)) return -1;
+    if (library_files_remove_track(db, sha, blacklist_and_forget, out, out) != 0)
+        return -1;
     out->touched++;
-    free(archive_path); free(transcode_path);
     return 0;
 }
 
@@ -372,8 +258,8 @@ int delete_album_everywhere(struct nocturne_db *db, const char *album_id,
     free(shas);
 
     /* Prune empty album + artist dirs (rmdir refuses non-empty dirs). */
-    if (sample_archive) prune_empty_dirs(sample_archive);
-    if (sample_transcode) prune_empty_dirs(sample_transcode);
+    if (sample_archive) library_files_prune_album_dirs(sample_archive);
+    if (sample_transcode) library_files_prune_album_dirs(sample_transcode);
     free(sample_archive);
     free(sample_transcode);
     return 0;

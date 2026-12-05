@@ -1,5 +1,5 @@
 /*
- * test_ingest.c — synthetic-fixture tests for the Phase 7 ingest engine.
+ * test_ingest.c — synthetic-fixture tests for the ingest engine.
  *
  * Each test case:
  *   1. mkdtemp a fresh meta_dir + DB.
@@ -8,7 +8,7 @@
  *   4. Call ingest_run, assert stats counts + DB row state.
  *   5. Cleanup.
  *
- * Behaviour coverage (all bullets from Plan 07-02 Task 3):
+ * Behaviour coverage:
  *   1. Empty meta_dir → ingest_run 0; stats all zero.
  *   2. Single play event → one plays row.
  *   3. Multi-play across two source files → src column reflects each device.

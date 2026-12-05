@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 3 end-to-end integration: real local Syncthing, real daemon,
+# End-to-end rotate integration: real local Syncthing, real daemon,
 # real file motion. Hermetic — does NOT touch user's running Syncthing
 # or their config.
 #
@@ -11,7 +11,7 @@
 #
 # Skip semantics: exits 77 (conventional skip) when `syncthing` binary
 # missing — the test fixture cannot run without it, but absent
-# Syncthing is not a regression of Phase 3.
+# Syncthing is not a regression.
 
 set -euo pipefail
 
@@ -142,7 +142,7 @@ http_code=$(curl -sk -o /tmp/put_resp -w '%{http_code}' -X PUT \
 echo "    PUT folders returned $http_code"
 test "$http_code" = "200" || { echo "FAIL: PUT returned $http_code" >&2; cat /tmp/put_resp >&2; exit 1; }
 
-# --- Step 3: resolve (cold-start ok, exits 1 by Phase 2 contract) ---
+# --- Step 3: resolve (cold-start ok, exits 1 on cold start) ---
 echo "==> step 3: resolve"
 "$NOCT" resolve >/dev/null 2>&1 || true
 

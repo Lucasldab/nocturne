@@ -7,13 +7,13 @@
  *   3. Set-union: a track in 3 buckets appears once with all 3 bucket names.
  *   4. Cap math: cap_bytes=1GiB, effective=0.7 → cap_effective_bytes=716M; sum stays under.
  *   5. Idempotency: resolver_run twice on same DB produces identical JSON.
- *   6. Cold-start fallback (RESOLVE-06): zero plays + recent_adds bucket populates manifest.
- *   7. RESOLVE-07: --explain handled by resolve_cmd (smoke).
- *   8. Hysteresis (RESOLVE-05): track in prev manifest gets discount, stays admitted.
+ *   6. Cold-start fallback: zero plays + recent_adds bucket populates manifest.
+ *   7. --explain handled by resolve_cmd (smoke).
+ *   8. Hysteresis: track in prev manifest gets discount, stays admitted.
  *   9. cap_effective_bytes is exactly cap_bytes * effective_ratio.
  *  10. resolver_version field == 1.
  *  11. generated_at_iso starts with "deterministic-".
- *  12. Pins (priority 10) push past cap (CONTEXT pins-as-override decision).
+ *  12. Pins (priority 10) push past cap (pins override the cap).
  *  13. Loved bucket: only liked=1 rows.
  *  14. Top-played bucket: only phone- src plays.
  *  15. Exploration picks are stable under candidate-set changes.

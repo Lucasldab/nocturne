@@ -1,5 +1,5 @@
 /*
- * test_round_trip.c — PUBLISH-03: catalog → fresh DB → metadata equivalence.
+ * test_round_trip.c — catalog → fresh DB → metadata equivalence.
  *
  * Behaviours under test (≥ 6 assertions):
  *   1. catalog_emit produces parseable JSON with v=1.

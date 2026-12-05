@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 3 informational benchmark: validate the path-layout vs
+# Informational benchmark: validate the path-layout vs
 # pattern-list decision on a synthetic 15k-track tree.
 #
 # Strategy A: .stignore = "archive" (path-layout — Syncthing skips an
@@ -7,8 +7,7 @@
 # Strategy B: .stignore = 5000 negation patterns (pattern-list)
 #
 # Pass criteria: NONE — this prints results, does not gate make test.
-# The output is the audit trail for the load-bearing CONTEXT.md
-# decision (path-layout). If the ratio narrows below ~5x in the
+# The output is the audit trail for the path-layout decision. If the ratio narrows below ~5x in the
 # future, the decision should be revisited.
 #
 # Skip semantics: exits 77 if the disk has less than 1 GiB free in

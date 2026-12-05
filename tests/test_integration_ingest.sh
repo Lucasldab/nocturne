@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/test_integration_ingest.sh — end-to-end Phase 7 loop closure.
+# tests/test_integration_ingest.sh — end-to-end ingest loop closure.
 #
-# Proves INGEST-04: scan a small library, write synthetic phone JSONL,
+# Proves: scan a small library, write synthetic phone JSONL,
 # ingest it, run resolve + publish, observe the resulting manifest
 # reflects the new stats (top_played / loved / manual_pins buckets).
 #

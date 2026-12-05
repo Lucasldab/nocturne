@@ -1,7 +1,7 @@
 /*
  * test_why.c — golden-output coverage for `nocturned why <track-id>`.
  *
- * Behaviours under test (≥ 7 named cases, per plan 08-01 acceptance):
+ * Behaviours under test:
  *   1. test_why_hit_full_sha          — exact 64-char id matches → text + json
  *   2. test_why_hit_prefix            — 8-char unique prefix matches
  *   3. test_why_miss                  — id absent from manifest → exit 1

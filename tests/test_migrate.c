@@ -70,8 +70,8 @@ static int exec_sql(struct nocturne_db *db, const char *sql)
     return rc == SQLITE_OK ? 0 : -1;
 }
 
-/* Insert a synthetic track row. Defaults match Phase 2's track_repo
- * insert minimums. */
+/* Insert a synthetic track row. Defaults match track_repo's insert
+ * minimums. */
 static void insert_track(struct nocturne_db *db, const char *sha,
                          const char *path)
 {

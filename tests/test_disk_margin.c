@@ -1,5 +1,5 @@
 /*
- * test_disk_margin.c — TUNE-02 disk-margin probe (Plan 08-03).
+ * test_disk_margin.c — disk-margin probe.
  *
  * Strategy:
  *   - syncthing_get_options libcurl helper: replay the test_syncthing_api.c

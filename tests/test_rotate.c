@@ -555,7 +555,7 @@ int main(int argc, char **argv)
         rm_rf(tmp); free(tmp);
     }
 
-    /* --- Test 10: ADDS run before REMOVES (Pitfall 1) --- */
+    /* --- Test 10: ADDS run before REMOVES --- */
     {
         /* Set up a state where there's both an add and a remove. We
          * verify ordering by injecting a link override that records

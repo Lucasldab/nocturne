@@ -2,8 +2,8 @@
  * test_watch.c — pure-function tests for the watch module.
  *
  * The inotify+epoll loop itself is too fragile to drive in unit tests
- * (kernel-event timing, ENOSPC simulation needing CAP_SYS_ADMIN). The
- * integration plan 02-07 covers it via a real fixture-tree smoke test.
+ * (kernel-event timing, ENOSPC simulation needing CAP_SYS_ADMIN); the
+ * end-to-end watch test covers it with a real fixture tree.
  *
  * Behaviours under test (≥ 8 assertions):
  *   1. watch_check_inotify_limit passes when limit is high.

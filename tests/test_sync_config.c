@@ -4,8 +4,8 @@
  * Behaviours covered (≥ 10):
  *   1. Desktop side: sync-meta type=sendreceive, sync-files type=sendonly.
  *   2. Phone side:   sync-meta type=sendreceive, sync-files type=receiveonly.
- *   3. Both sides: <versioning type="none"/> on sync-files. (Pitfall 24)
- *   4. Both sides: globalAnnounceEnabled=false + relaysEnabled=false. (Pitfall 20)
+ *   3. Both sides: <versioning type="none"/> on sync-files.
+ *   4. Both sides: globalAnnounceEnabled=false + relaysEnabled=false.
  *   5. Default device names: nocturne-desktop / nocturne-phone (NOT hostname).
  *   6. [syncthing] desktop_name / phone_name override defaults.
  *   7. Desktop sync-files path = library_root + "/resident".

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CROSS-03 audit — Phase 3 RELAXED: libcurl IS allowed (intentional, scoped
+# No-network audit — RELAXED: libcurl IS allowed (intentional, scoped
 # to https://127.0.0.1), but every layer continues to enforce the
 # "loopback only" invariant. Five layers, fail-fast on each:
 #
@@ -118,7 +118,7 @@ if ! grep -q '127\.0\.0\.1' src/nocturned/syncthing_api.c; then
     fail=1
 fi
 
-# (d) Phase 7 modules (jsonl.c / ingest.c / ingest_cmd.c) MUST exist
+# (d) Ingest modules (jsonl.c / ingest.c / ingest_cmd.c) MUST exist
 #     and MUST NOT touch network primitives. They were introduced to
 #     read local FS only.
 for p7file in src/nocturned/jsonl.c src/nocturned/ingest.c src/nocturned/ingest_cmd.c; do
@@ -137,7 +137,7 @@ if [ -n "$p7_violations" ]; then
     fail=1
 fi
 
-# (e) Phase 7 invariant: jsonl.c opens source files with O_RDONLY only.
+# (e) jsonl.c opens source files with O_RDONLY only.
 #     Append-only invariant for phone JSONL streams.
 if grep -nE '\bopen\([^)]*O_(WRONLY|RDWR)' src/nocturned/jsonl.c >/dev/null 2>&1; then
     echo "FAIL: jsonl.c opens source files with O_WRONLY or O_RDWR — append-only invariant violated" >&2
@@ -159,7 +159,7 @@ else
     cp -r tests/fixtures "$TMPHOME/lib/" 2>/dev/null || true
 
     # Stage one synthetic JSONL line so `ingest` actually opens a file
-    # via jsonl_open and dispatches a parse — exercising the Phase 7
+    # via jsonl_open and dispatches a parse — exercising the
     # ingester's syscall surface, not just its no-op exit path.
     SHA_PLACE="0000000000000000000000000000000000000000000000000000000000000000"
     printf '{"v":1,"ts":1745678910100,"unit":"track","id":"%s","liked":true}\n' \

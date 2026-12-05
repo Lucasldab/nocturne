@@ -1,8 +1,8 @@
 /*
- * test_resolve_diff.c — Phase 8 Plan 02: golden-output coverage for the
+ * test_resolve_diff.c — golden-output coverage for the
  * `nocturned resolve --dry-run --diff` formatter (`print_resolve_diff`).
  *
- * Behaviours under test (>= 7 named cases, per plan 08-02 acceptance):
+ * Behaviours under test:
  *   1. test_diff_added_only      — current=[A,B], next=[A,B,C] -> ADDED:1
  *   2. test_diff_removed_only    — current=[A,B], next=[A]     -> REMOVED:1
  *   3. test_diff_shifted_only    — A in both, buckets differ   -> SHIFTED:1

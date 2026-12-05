@@ -33,7 +33,7 @@ echo "==> [3/8] doctor --json (parses as JSON)"
 python3 -m json.tool < "$TMP/doctor.json" >/dev/null
 
 echo "==> [4/8] resolve --dry-run --explain"
-# resolve exits 1 when cold_start=yes (documented behavior from 02-05).
+# resolve exits 1 when cold_start=yes.
 "$BIN" resolve --dry-run --explain | tee "$TMP/explain.log" || true
 grep -qE 'residents=' "$TMP/explain.log" || { echo "FAIL: explain missing residents= line"; exit 1; }
 

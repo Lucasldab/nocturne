@@ -12,16 +12,15 @@
  *      actually advanced the offset).
  *   6. FLAC fixture round-trip — same hash on two reads.
  *   7. Different-bytes audio yields a different hash.
- *   8. Pitfall 18: stat→fstat mismatch (simulated by mutating mtime
+ *   8. stat→fstat mismatch (simulated by mutating mtime
  *      between lstat and open via utimensat) returns -1 / EAGAIN.
  *   9. Nonexistent path returns -1 / ENOENT.
  *  10. Path-is-directory returns -1 / EISDIR.
  *
  * Fixtures consumed:
- *   - clean_id3v24.mp3       (Phase 1, present)
- *   - missing_album_artist.flac (Phase 1, present)
- *   - same_audio_v1.mp3 / same_audio_v2.mp3 (added by gen-fixtures.sh
- *     extension below)
+ *   - clean_id3v24.mp3
+ *   - missing_album_artist.flac
+ *   - same_audio_v1.mp3 / same_audio_v2.mp3
  */
 
 #define _GNU_SOURCE
@@ -154,7 +153,7 @@ int main(int argc, char **argv)
     expect(strcmp(hex, hex_flac1) != 0,
            "MP3 audio-payload hash differs from FLAC whole-file hash");
 
-    /* 8. Pitfall 18: simulate file mutation between lstat() and open().
+    /* 8. File-replace race: simulate file mutation between lstat() and open().
      *    Rather than racing, we corrupt stat consistency by running a
      *    forked helper that touches mtime *between* our copies. Easier:
      *    create a fixture file, capture its current mtime via lstat,

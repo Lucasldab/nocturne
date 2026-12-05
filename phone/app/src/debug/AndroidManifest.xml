@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- Off in the verification build so Spotify links and the share
+             sheet keep going to the release app. Enable per run with
+             pm enable when a share journey is being verified. -->
+        <activity
+            android:name=".share.ShareReceiverActivity"
+            android:enabled="false"
+            tools:node="merge" />
+    </application>
+</manifest>

@@ -58,8 +58,12 @@ android {
     }
 
     buildTypes {
+        // Side-by-side verification build: own package, so it installs next
+        // to the release app without replacing it or sharing its SAF grants.
         debug {
             isMinifyEnabled = false
+            applicationIdSuffix = ".verify"
+            versionNameSuffix = "-verify"
         }
         release {
             // Only sign when the keystore actually resolved; otherwise leave the

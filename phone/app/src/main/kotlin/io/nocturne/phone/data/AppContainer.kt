@@ -86,6 +86,17 @@ class AppContainer(
         ActionsWriter(syncPrefs, jsonlFileWriter)
     }
 
+    // Pin / unpin / unsync / didn't-like: the pin row, the pins drain and the
+    // action line, always together. View models go through this, never the
+    // writers above.
+    val trackIntents: TrackIntents by lazy {
+        TrackIntents(
+            pinDao = db.pinDao(),
+            drainPins = { pinsWriter.drain() },
+            emitAction = { unit, id, action -> actionsWriter.emit(unit, id, action) },
+        )
+    }
+
     // Process-lifetime scope for writes that must outlive the screen that
     // asked for them (e.g. a staged unpin committed while its ViewModel is
     // being cleared).

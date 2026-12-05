@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.first
  * and delete actions backing the phone's track/album bottom-sheet menu.
  *
  * Unlike PinsWriter / LikesWriter / StatsWriter (which drain a Room table
- * to JSONL), this is a direct passthrough: the UI calls emitUnsync /
- * emitDelete with the target id + unit, and we append one JSONL line to
+ * to JSONL), this is a direct passthrough: TrackIntents calls emit
+ * with the target id + unit, and we append one JSONL line to
  * `actions-phone-<deviceid>.jsonl` at the top level of metaDir.
  *
  * No persistence on the phone side. The action is whatever the daemon
@@ -45,9 +45,4 @@ class ActionsWriter(
             serializer = ActionEvent.serializer(),
         )
     }
-
-    suspend fun emitUnsyncTrack(sha: String) = emit("track", sha, "unsync")
-    suspend fun emitUnsyncAlbum(albumId: String) = emit("album", albumId, "unsync")
-    suspend fun emitDeleteTrack(sha: String) = emit("track", sha, "delete")
-    suspend fun emitDeleteAlbum(albumId: String) = emit("album", albumId, "delete")
 }

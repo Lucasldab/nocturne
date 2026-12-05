@@ -10,10 +10,10 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import io.nocturne.phone.data.AppContainer
+import io.nocturne.phone.data.TrackIntents
 import io.nocturne.phone.data.db.entity.AlbumEntity
 import io.nocturne.phone.data.db.entity.ArtistEntity
 import io.nocturne.phone.data.db.entity.GenreEntity
-import io.nocturne.phone.data.db.entity.PinEntity
 import io.nocturne.phone.data.db.entity.TrackEntity
 import io.nocturne.phone.ui.system.StatsAggregator
 import io.nocturne.phone.ui.system.StatsView
@@ -45,7 +45,7 @@ import java.io.InputStreamReader
  * Phase 5 (plan 05-06) additions:
  *  - [pinnedIdSet]: StateFlow<Set<String>> derived from PinDao.allPinnedIds().
  *    Efficient: one Flow shared across all call sites; no per-track Flows.
- *  - [pinTrack]: upserts a PinEntity via PinDao.upsert with LWW timestamp.
+ *  - [pinTrack]: pins through TrackIntents.
  */
 class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -288,115 +288,40 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         )
     }
 
-    /**
-     * Upsert a pin record for [trackId] with the current timestamp.
-     * Idempotent: Room's OnConflictStrategy.REPLACE on PinDao.upsert updates
-     * the pinnedAt timestamp on a duplicate pin (LWW semantics for Phase 7).
-     *
-     * Unit: always "track" in Phase 5 (album-level pins are a Phase 6+ concern).
-     */
+    // -------------------------------------------------------------------------
+    // Pins and long-press actions. TrackIntents writes the pin row, drains it
+    // to pins-phone-<id>.jsonl and appends the action line, so the chip
+    // updates at once and the daemon sees the change on the next Syncthing
+    // pass. Unpinning a track also unsyncs it ("pin off" = get it off my
+    // phone); "delete" is didn't-like, destructive on the daemon side.
+    // -------------------------------------------------------------------------
+
     fun pinTrack(trackId: String) {
-        viewModelScope.launch {
-            container.db.pinDao().upsert(
-                PinEntity(
-                    id = trackId,
-                    unit = "track",
-                    pinnedAt = System.currentTimeMillis(),
-                    synced = false,
-                ),
-            )
-        }
+        viewModelScope.launch { container.trackIntents.pin(trackId) }
     }
 
-    // -------------------------------------------------------------------------
-    // Phase 6 (STATS-03 / D-17 / D-18) — PinChip toggle dispatcher
-    //
-    // If no row exists OR the row is currently pinned=false, this pins the
-    // (id, unit) by upserting with pinned=true and synced=false.
-    // If the row exists and is currently pinned=true, this flips pinned=false
-    // (the unpin tombstone) and resets synced=false.
-    //
-    // After the DB write, kicks off a one-shot drain so the JSONL line emits
-    // promptly while the user's screen is on. Drain runs on viewModelScope —
-    // if the user navigates away mid-drain, the FGS or next-launch drain
-    // (PlaybackService.onCreate per 06-03) picks up any unsynced rows.
-    // -------------------------------------------------------------------------
-
-    fun togglePinTrack(trackId: String) = togglePin(id = trackId, unit = "track")
-
-    fun togglePinAlbum(albumId: String) = togglePin(id = albumId, unit = "album")
-
-    private fun togglePin(id: String, unit: String) {
-        viewModelScope.launch {
-            val dao = container.db.pinDao()
-            val now = System.currentTimeMillis()
-            val existing = dao.flowAllPinned().first().firstOrNull { it.id == id && it.unit == unit }
-            val nextPinned: Boolean
-            if (existing == null) {
-                // Brand-new pin (always going to true).
-                nextPinned = true
-                dao.upsert(
-                    PinEntity(
-                        id = id,
-                        unit = unit,
-                        pinnedAt = now,
-                        synced = false,
-                        pinned = true,
-                    ),
-                )
-            } else {
-                nextPinned = !existing.pinned
-                dao.setPinned(id = id, pinned = nextPinned, ts = now)
-            }
-            container.pinsWriter.drain()
-            // Pin-chip OFF transition for a track also emits an unsync action
-            // so the daemon adds an unsync_override and demotes the file —
-            // overrides recent_plays / top_played / loved auto-buckets that
-            // would otherwise keep the track resident. Per user request:
-            // pin-chip off should mean "get this off my phone for good",
-            // matching the long-press → unsync semantic. Re-pinning later
-            // clears the override automatically (handle_pin daemon code).
-            if (!nextPinned && unit == "track") {
-                container.actionsWriter.emitUnsyncTrack(id)
-            }
-        }
+    fun togglePinTrack(trackId: String) {
+        viewModelScope.launch { container.trackIntents.togglePin(trackId, TrackIntents.TRACK) }
     }
 
-    // -------------------------------------------------------------------------
-    // Long-press track/album actions: "unsync" (unpin and unload, reversible)
-    // and "delete" (didn't like it, destructive). Both fire-and-forget JSONL —
-    // daemon-side actions.c handles the actual demote / file removal /
-    // blacklisting. UI clears local pin row optimistically on unsync so the
-    // pin chip updates immediately; deletion side relies on next catalog
-    // reconcile to drop the row.
-    // -------------------------------------------------------------------------
+    fun togglePinAlbum(albumId: String) {
+        viewModelScope.launch { container.trackIntents.togglePin(albumId, TrackIntents.ALBUM) }
+    }
 
     fun unsyncTrack(trackId: String) {
-        viewModelScope.launch {
-            // Optimistic: clear local pin row so the chip updates without
-            // waiting for round-trip via Syncthing.
-            container.db.pinDao().setPinned(id = trackId, pinned = false, ts = System.currentTimeMillis())
-            container.actionsWriter.emitUnsyncTrack(trackId)
-        }
+        viewModelScope.launch { container.trackIntents.unsync(trackId, TrackIntents.TRACK) }
     }
 
     fun unsyncAlbum(albumId: String) {
-        viewModelScope.launch {
-            container.db.pinDao().setPinned(id = albumId, pinned = false, ts = System.currentTimeMillis())
-            container.actionsWriter.emitUnsyncAlbum(albumId)
-        }
+        viewModelScope.launch { container.trackIntents.unsync(albumId, TrackIntents.ALBUM) }
     }
 
     fun deleteTrack(trackId: String) {
-        viewModelScope.launch {
-            container.actionsWriter.emitDeleteTrack(trackId)
-        }
+        viewModelScope.launch { container.trackIntents.didntLike(trackId, TrackIntents.TRACK) }
     }
 
     fun deleteAlbum(albumId: String) {
-        viewModelScope.launch {
-            container.actionsWriter.emitDeleteAlbum(albumId)
-        }
+        viewModelScope.launch { container.trackIntents.didntLike(albumId, TrackIntents.ALBUM) }
     }
 
     // -------------------------------------------------------------------------

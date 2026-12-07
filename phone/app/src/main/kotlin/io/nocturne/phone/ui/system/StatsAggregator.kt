@@ -86,6 +86,8 @@ object StatsAggregator {
          * 7d/30d/1y window.
          */
         allTime: Boolean = false,
+        /** Old track id -> id of the same song in today's catalog (TrackHistory). */
+        currentIds: Map<String, String> = emptyMap(),
     ): StatsView {
         val windowStartMs = if (allTime) Long.MIN_VALUE else nowMs - windowMs
         // Anchor day 0 at the local-zone date corresponding to windowStart.
@@ -120,17 +122,22 @@ object StatsAggregator {
                 continue
             }
             if (ev.ts < windowStartMs || ev.ts > futureCutoff) continue
+            val track = currentIds[ev.track] ?: ev.track
             when (ev.kind) {
-                "play" -> {
-                    playCount += 1
+                "play", "skip" -> {
+                    if (ev.kind == "play") {
+                        playCount += 1
+                        unique.add(track)
+                        val cnt = perTrack.getOrPut(track) { IntArray(1) }
+                        cnt[0] += 1
+                        val prevTs = perTrackLastTs[track] ?: Long.MIN_VALUE
+                        if (ev.ts > prevTs) perTrackLastTs[track] = ev.ts
+                    } else {
+                        skipCount += 1
+                    }
+                    // Time counts for skips too: it was listened to.
                     totalListenedMs += ev.playedMs
-                    unique.add(ev.track)
-                    val cnt = perTrack.getOrPut(ev.track) { IntArray(1) }
-                    cnt[0] += 1
-                    perTrackMs[ev.track] = (perTrackMs[ev.track] ?: 0L) + ev.playedMs
-                    val prevTs = perTrackLastTs[ev.track] ?: Long.MIN_VALUE
-                    if (ev.ts > prevTs) perTrackLastTs[ev.track] = ev.ts
-                    // Heatmap: only "play" events contribute listened time.
+                    perTrackMs[track] = (perTrackMs[track] ?: 0L) + ev.playedMs
                     // Heatmap is fixed 7d × 24h regardless of window — for
                     // longer windows we compress to the last 7 days.
                     val ldt = Instant.ofEpochMilli(ev.ts).atZone(zone).toLocalDateTime()
@@ -142,9 +149,6 @@ object StatsAggregator {
                         val hourIdx = ldt.hour.coerceIn(0, 23)
                         heatmap[dayIdx][hourIdx] += ev.playedMs
                     }
-                }
-                "skip" -> {
-                    skipCount += 1
                 }
                 else -> {
                     // ignore (per spec)

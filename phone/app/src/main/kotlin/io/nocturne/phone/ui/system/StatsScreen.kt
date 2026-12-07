@@ -56,6 +56,7 @@ fun StatsScreen(
     LaunchedEffect(Unit) { vm.refreshStats() }
     val view by vm.stats.collectAsStateWithLifecycle()
     val tracks by vm.topPlayedTracks.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
     val topArtists by vm.topArtists.collectAsStateWithLifecycle()
     val topGenres by vm.topGenres.collectAsStateWithLifecycle()
     val window by vm.statsWindow.collectAsStateWithLifecycle()
@@ -121,11 +122,11 @@ fun StatsScreen(
         Heatmap(view = view)
 
         SectionHeader("top played")
-        // Skip rows whose trackId no longer maps to a TrackEntity — the play
-        // events are real but the track is gone from the catalog (rotated out
-        // and the file removed from the desktop library, or library
-        // reorganized). Rendering the truncated sha256 was just noise.
-        val resolvable = view.topPlayed.filter { tracks[it.trackId] != null }
+        // Tracks that left the library are named from the history; a row with
+        // no name anywhere is skipped (a truncated sha256 is just noise).
+        val resolvable = view.topPlayed.filter {
+            tracks[it.trackId] != null || history.byId[it.trackId]?.title != null
+        }
         if (resolvable.isEmpty()) {
             Text(
                 text = "no plays yet",
@@ -136,18 +137,19 @@ fun StatsScreen(
         } else {
             val maxPlays = resolvable.maxOf { it.playCount }.coerceAtLeast(1)
             resolvable.forEachIndexed { i, row ->
-                val track = tracks.getValue(row.trackId)
+                val track = tracks[row.trackId]
+                val gone = history.byId[row.trackId]
                 SwipeQueueActions(
-                    onPlayNext = { onPlayNext(track) },
-                    onAddToQueue = { onAddToQueue(track) },
-                    enabled = track.isResident,
+                    onPlayNext = { track?.let(onPlayNext) },
+                    onAddToQueue = { track?.let(onAddToQueue) },
+                    enabled = track?.isResident == true,
                 ) {
                     TopPlayedRowView(
                         index = i,
                         row = row,
                         maxPlays = maxPlays,
-                        title = track.title,
-                        artist = track.artist.firstOrNull() ?: "",
+                        title = track?.title ?: gone?.title.orEmpty(),
+                        artist = (track?.artist ?: gone?.artist)?.firstOrNull().orEmpty(),
                     )
                 }
             }

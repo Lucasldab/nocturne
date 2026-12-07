@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.catalog.ManifestJson
+import io.nocturne.phone.data.catalog.TrackHistory
 import io.nocturne.phone.data.db.entity.TrackEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +48,9 @@ class SystemViewModel(private val container: AppContainer) : ViewModel() {
     private val _topPlayedTracks = MutableStateFlow<Map<String, TrackEntity>>(emptyMap())
     val topPlayedTracks: StateFlow<Map<String, TrackEntity>> = _topPlayedTracks.asStateFlow()
 
+    private val _history = MutableStateFlow(TrackHistory.EMPTY)
+    val history: StateFlow<TrackHistory> = _history.asStateFlow()
+
     private val _topArtists = MutableStateFlow<List<TopGroupRow>>(emptyList())
     val topArtists: StateFlow<List<TopGroupRow>> = _topArtists.asStateFlow()
 
@@ -85,12 +89,19 @@ class SystemViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val deviceId = container.syncPrefs.deviceId()
             val lines = withContext(Dispatchers.IO) { readStatsLines(deviceId) }
+            val history = withContext(Dispatchers.IO) {
+                container.syncPrefs.metaTreeUri.first()
+                    ?.let { TrackHistory.load(container.appContext, it) }
+                    ?: TrackHistory.EMPTY
+            }
             val view = StatsAggregator.aggregate(
                 lines.iterator(),
                 System.currentTimeMillis(),
                 windowMs = window.ms,
+                currentIds = history.currentIds,
             )
             _stats.value = view
+            _history.value = history
             // Resolve track titles for the top-played rows so the Stats screen
             // can render real titles. Bounded by topPlayed.take(10) upstream.
             val topPlayedTracks = withContext(Dispatchers.IO) {
@@ -101,48 +112,20 @@ class SystemViewModel(private val container: AppContainer) : ViewModel() {
             }
             _topPlayedTracks.value = topPlayedTracks
 
-            // Resolve every played track in batches, then group plays + listened
-            // ms by artist[0] and genre[0]. Tracks not in the local DB (e.g.
-            // legacy plays of tracks since removed from the catalog) are
-            // skipped — we'd render the sha256 prefix and that's noise.
+            // Resolve every heard track in batches, then group by main artist and
+            // genre. Tracks that left the catalog are named from the history.
             val (artists, genres) = withContext(Dispatchers.IO) {
                 val dao = container.db.trackDao()
-                val ids = view.perTrackPlays.keys.toList()
-                val resolved = mutableMapOf<String, TrackEntity>()
-                ids.chunked(500).forEach { chunk ->
-                    dao.byIds(chunk).forEach { resolved[it.id] = it }
+                val resolved = view.perTrackListenedMs.keys.chunked(500)
+                    .flatMap { dao.byIds(it) }
+                    .associateBy { it.id }
+                val artistRows = topGroups(view.perTrackPlays, view.perTrackListenedMs) { id ->
+                    (resolved[id]?.artist ?: history.byId[id]?.artist)?.firstOrNull()?.let(::mainArtist)
                 }
-                val artistAgg = HashMap<String, Pair<Int, Long>>()  // plays, ms
-                val genreAgg = HashMap<String, Pair<Int, Long>>()
-                view.perTrackPlays.forEach { (trackId, plays) ->
-                    val entity = resolved[trackId] ?: return@forEach
-                    val ms = view.perTrackListenedMs[trackId] ?: 0L
-                    val artistKey = entity.artist.firstOrNull()?.takeIf { it.isNotBlank() }
-                    val genreKey = entity.genre.firstOrNull()?.takeIf { it.isNotBlank() }
-                    if (artistKey != null) {
-                        val prev = artistAgg[artistKey] ?: (0 to 0L)
-                        artistAgg[artistKey] = (prev.first + plays) to (prev.second + ms)
-                    }
-                    if (genreKey != null) {
-                        val prev = genreAgg[genreKey] ?: (0 to 0L)
-                        genreAgg[genreKey] = (prev.first + plays) to (prev.second + ms)
-                    }
+                val genreRows = topGroups(view.perTrackPlays, view.perTrackListenedMs) { id ->
+                    (resolved[id]?.genre ?: history.byId[id]?.genre)?.firstOrNull()
                 }
-                val artistList = artistAgg.entries
-                    .map { (k, v) -> TopGroupRow(label = k, plays = v.first, listenedMs = v.second) }
-                    .sortedWith(
-                        compareByDescending<TopGroupRow> { it.listenedMs }
-                            .thenByDescending { it.plays },
-                    )
-                    .take(10)
-                val genreList = genreAgg.entries
-                    .map { (k, v) -> TopGroupRow(label = k, plays = v.first, listenedMs = v.second) }
-                    .sortedWith(
-                        compareByDescending<TopGroupRow> { it.listenedMs }
-                            .thenByDescending { it.plays },
-                    )
-                    .take(10)
-                artistList to genreList
+                artistRows to genreRows
             }
             _topArtists.value = artists
             _topGenres.value = genres
@@ -178,16 +161,6 @@ class SystemViewModel(private val container: AppContainer) : ViewModel() {
             SystemViewModel(container) as T
     }
 }
-
-/**
- * Top-N row for artists / genres on the Stats screen. The label is the raw
- * artist[0] or genre[0] string from the matching TrackEntity.
- */
-data class TopGroupRow(
-    val label: String,
-    val plays: Int,
-    val listenedMs: Long,
-)
 
 /** Window selector for the Stats screen. */
 enum class StatsWindow(val label: String, val ms: Long) {

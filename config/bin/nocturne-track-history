@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Remember the name of every track nocturne has published.
+
+A track id is the hash of the file, so a re-download or retag gives a song a
+new id, and plays logged under the old id lose their name once the catalog
+moves on. Each run adds the current catalog to a private store of names and
+writes <meta>/track-history.json: the played tracks that are no longer in the
+catalog, each with the id the same song has today (`now`), if any.
+
+Runs after every cycle (nocturne-cycle.service). Files are only rewritten when
+their content changes, so Syncthing stays quiet.
+
+Usage: nocturne-track-history [--seed FILE...]
+  --seed   also learn names from old catalog.json or nocturne.db files;
+           a name that is already known is never replaced
+
+Environment: NOCTURNE_META (~/sync/nocturne/meta),
+NOCTURNE_TRACK_NAMES (~/.local/share/nocturne/track-names.json)
+"""
+import argparse
+import json
+import os
+import pathlib
+import re
+import sqlite3
+import unicodedata
+
+FIELDS = ("title", "artist", "album", "album_artist", "genre")
+GUEST = re.compile(r"(?<=\S)\s+[(\[]?(?:feat\.|ft\.|feat|ft|featuring|w/)\s+\S.*$", re.I)
+
+
+def as_list(value):
+    """nocturne.db stores one value bare and several as a JSON array."""
+    if not value:
+        return []
+    if value.startswith("["):
+        try:
+            return [str(x) for x in json.loads(value)]
+        except ValueError:
+            pass
+    return [value]
+
+
+def read_catalog(path):
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    if catalog.get("v") != 1:
+        raise SystemExit(f"{path}: unsupported catalog version {catalog.get('v')}")
+    return {t["id"]: {f: t.get(f) for f in FIELDS} for t in catalog["tracks"]}
+
+
+def read_db(path):
+    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+    rows = db.execute("SELECT sha256, title, artist, album, album_artist, genre FROM tracks")
+    return {
+        i: dict(title=title, artist=as_list(artist), album=album,
+                album_artist=as_list(album_artist), genre=as_list(genre))
+        for i, title, artist, album, album_artist, genre in rows
+    }
+
+
+def read_seed(path):
+    with path.open("rb") as f:
+        is_db = f.read(15) == b"SQLite format 3"
+    return read_db(path) if is_db else read_catalog(path)
+
+
+def played_ids(stats_dir):
+    ids = set()
+    for path in sorted(stats_dir.glob("phone-*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                ids.add(json.loads(line)["track"])
+            except (ValueError, KeyError, TypeError):
+                continue  # a line Syncthing has only half delivered
+    return ids
+
+
+def fold(text):
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return " ".join("".join(c for c in decomposed if not unicodedata.combining(c)).casefold().split())
+
+
+def song_key(track):
+    artist = (track["artist"] or track["album_artist"] or [""])[0]
+    key = fold(GUEST.sub("", artist.strip())), fold(track["title"])
+    return key if all(key) else None
+
+
+def write_if_changed(path, data):
+    text = json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    if path.exists() and path.read_text(encoding="utf-8") == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Remember the name of every track nocturne has published.")
+    parser.add_argument("--seed", nargs="+", type=pathlib.Path, default=[], metavar="FILE")
+    args = parser.parse_args()
+    home = pathlib.Path.home()
+    meta = pathlib.Path(os.environ.get("NOCTURNE_META") or home / "sync/nocturne/meta")
+    store = pathlib.Path(os.environ.get("NOCTURNE_TRACK_NAMES")
+                         or home / ".local/share/nocturne/track-names.json")
+
+    current = read_catalog(meta / "catalog.json")
+    names = json.loads(store.read_text(encoding="utf-8"))["tracks"] if store.exists() else {}
+    names.update(current)
+    for path in args.seed:
+        for track_id, track in read_seed(path).items():
+            names.setdefault(track_id, track)
+
+    songs = {}
+    for track_id in sorted(current):
+        key = song_key(current[track_id])
+        if key:
+            songs.setdefault(key, []).append(track_id)
+
+    def now(track):
+        same = songs.get(song_key(track), [])
+        album = fold(track["album"])
+        return next((i for i in same if fold(current[i]["album"]) == album), same[0] if same else None)
+
+    gone = sorted((played_ids(meta / "stats") & names.keys()) - current.keys())
+    write_if_changed(store, {"v": 1, "tracks": names})
+    write_if_changed(meta / "track-history.json",
+                     {"v": 1, "tracks": [{"id": i, **names[i], "now": now(names[i])} for i in gone]})
+
+
+if __name__ == "__main__":
+    main()

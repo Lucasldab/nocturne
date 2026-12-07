@@ -17,6 +17,8 @@ Type=oneshot
 ExecStartPre=-/usr/bin/systemctl --user stop nocturne-watch.service
 ExecStart=%h/.local/bin/nocturne-cycle-run %h/music
 ExecStartPost=-/usr/bin/systemctl --user start --no-block nocturne-watch.service
+# Keep the names of tracks that leave the catalog, for the phone's stats.
+ExecStartPost=%h/.local/bin/nocturne-track-history
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7

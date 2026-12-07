@@ -11,6 +11,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.TrackIntents
+import io.nocturne.phone.data.catalog.TrackHistory
 import io.nocturne.phone.data.db.entity.AlbumEntity
 import io.nocturne.phone.data.db.entity.ArtistEntity
 import io.nocturne.phone.data.db.entity.GenreEntity
@@ -339,6 +340,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             lines = lines.iterator(),
             nowMs = System.currentTimeMillis(),
             allTime = true,
+            currentIds = TrackHistory.load(container.appContext, uriStr).currentIds,
         )
     }
 

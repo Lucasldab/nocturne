@@ -52,7 +52,11 @@ class StatsAggregatorTest {
         val v = StatsAggregator.aggregate(lines.iterator(), now, ZoneOffset.UTC)
         assertEquals(3, v.playCount)
         assertEquals(1, v.skipCount)
-        assertEquals(60_000L + 90_000L + 60_000L, v.totalListenedMs)
+        // Skipped time was still listened to.
+        assertEquals(60_000L + 90_000L + 60_000L + 10_000L, v.totalListenedMs)
+        assertEquals(100_000L, v.perTrackListenedMs["b"])
+        assertEquals(1, v.perTrackPlays["b"])
+        assertEquals(220_000L, v.heatmap.sumOf { it.sum() })
         assertEquals(2, v.uniqueTrackCount)
         // topPlayed: A (2 plays) ahead of B (1 play).
         assertEquals(2, v.topPlayed.size)
@@ -151,5 +155,19 @@ class StatsAggregatorTest {
             }
         }
         assertNotNull(v.windowStartMs)
+    }
+
+    @Test
+    fun old_id_counts_as_the_same_song_under_its_new_id() {
+        val lines = listOf("old", "old", "new", "other", "other").mapIndexed { i, id ->
+            "{\"v\":1,\"ts\":${now - 1000 * (i + 1)},\"kind\":\"play\",\"track\":\"$id\",\"played_ms\":60000,\"duration_ms\":60000}"
+        }
+        val v = StatsAggregator.aggregate(
+            lines.iterator(), now, ZoneOffset.UTC, currentIds = mapOf("old" to "new"),
+        )
+        assertEquals(listOf("new", "other"), v.topPlayed.map { it.trackId })
+        assertEquals(3, v.topPlayed[0].playCount)
+        assertEquals(2, v.uniqueTrackCount)
+        assertEquals(180_000L, v.perTrackListenedMs["new"])
     }
 }

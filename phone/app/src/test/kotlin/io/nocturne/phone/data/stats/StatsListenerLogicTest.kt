@@ -10,7 +10,7 @@ import org.junit.Test
 /**
  * Exhaustive table for
  * `StatsListener.decideEmission`. Covers AUTO_TRANSITION above/below
- * threshold, SEEK across vs intra-item, gapless tail-trim clamp,
+ * threshold, SEEK across vs intra-item, time past the track length,
  * unresolved duration drop, missing track-id drop, and
  * unrelated discontinuity reasons.
  *
@@ -23,7 +23,7 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
             oldMediaItemIndex = 0, newMediaItemIndex = 1,
-            oldPositionMs = 100_000L,
+            listenedMs = 100_000L,
             cachedDurationMs = 200_000L,
             cachedTrackId = "abc",
         )
@@ -37,7 +37,7 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
             oldMediaItemIndex = 0, newMediaItemIndex = 1,
-            oldPositionMs = 30_000L,
+            listenedMs = 30_000L,
             cachedDurationMs = 200_000L,
             cachedTrackId = "abc",
         )
@@ -48,7 +48,7 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_SEEK,
             oldMediaItemIndex = 0, newMediaItemIndex = 1,
-            oldPositionMs = 30_000L,
+            listenedMs = 30_000L,
             cachedDurationMs = 200_000L,
             cachedTrackId = "abc",
         )
@@ -59,22 +59,22 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_SEEK,
             oldMediaItemIndex = 0, newMediaItemIndex = 0,
-            oldPositionMs = 30_000L,
+            listenedMs = 30_000L,
             cachedDurationMs = 200_000L,
             cachedTrackId = "abc",
         )
         assertNull(r)
     }
 
-    @Test fun gapless_tail_trim_clamps_played_to_duration() {
+    @Test fun listening_longer_than_the_track_is_kept() {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
             oldMediaItemIndex = 0, newMediaItemIndex = 1,
-            oldPositionMs = 300_000L,                 // beyond duration (decoder tail)
+            listenedMs = 300_000L,                    // rewound and heard a part twice
             cachedDurationMs = 200_000L,
             cachedTrackId = "abc",
         )
-        assertEquals(200_000L, r?.playedMs)           // clamped (gapless tail-trim)
+        assertEquals(300_000L, r?.playedMs)
         assertEquals("play", r?.kind)
     }
 
@@ -82,7 +82,7 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
             oldMediaItemIndex = 0, newMediaItemIndex = 1,
-            oldPositionMs = 100_000L,
+            listenedMs = 100_000L,
             cachedDurationMs = C.TIME_UNSET,
             cachedTrackId = "abc",
         )
@@ -93,7 +93,7 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
             oldMediaItemIndex = 0, newMediaItemIndex = 1,
-            oldPositionMs = 100_000L,
+            listenedMs = 100_000L,
             cachedDurationMs = 0L,
             cachedTrackId = "abc",
         )
@@ -104,7 +104,7 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
             oldMediaItemIndex = 0, newMediaItemIndex = 1,
-            oldPositionMs = 100_000L,
+            listenedMs = 100_000L,
             cachedDurationMs = 200_000L,
             cachedTrackId = null,
         )
@@ -116,7 +116,7 @@ class StatsListenerLogicTest {
             val r = decideEmission(
                 reason = reason,
                 oldMediaItemIndex = 0, newMediaItemIndex = 1,
-                oldPositionMs = 100_000L,
+                listenedMs = 100_000L,
                 cachedDurationMs = 200_000L,
                 cachedTrackId = "abc",
             )
@@ -129,7 +129,7 @@ class StatsListenerLogicTest {
         val r = decideEmission(
             reason = Player.DISCONTINUITY_REASON_REMOVE,
             oldMediaItemIndex = 0, newMediaItemIndex = 0,
-            oldPositionMs = 150_000L,
+            listenedMs = 150_000L,
             cachedDurationMs = 200_000L,
             cachedTrackId = "abc",
         )

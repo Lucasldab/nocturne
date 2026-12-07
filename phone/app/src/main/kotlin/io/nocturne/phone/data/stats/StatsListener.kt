@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
  *     current and next items. Gapless playback stays READY between tracks,
  *     so READY alone is not enough (the bug fixed 2026-11-08).
  *   - `onMediaItemTransition` opens the new item's listen.
+ *   - `onIsPlayingChanged` runs and stops the listening clock.
  *   - `onPositionDiscontinuity` (auto-transition, seek onto another item,
  *     removal of the current item) and STATE_ENDED (last item played out)
  *     close it and emit via `StatsWriter.record` on `scope` (FGS-immune).
@@ -59,10 +60,12 @@ class StatsListener(
                 // announces the item, so open its listen here.
                 if (tracker.openTrackId == null) tracker.onItemStarted(current)
             }
-            Player.STATE_ENDED -> emit(tracker.onEnded(current, player.currentPosition))
+            Player.STATE_ENDED -> emit(tracker.onEnded(current))
             Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
         }
     }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) = tracker.onPlayingChanged(isPlaying)
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         // Gapless: the next item's duration arrives here (SOURCE_UPDATE) while
@@ -73,7 +76,13 @@ class StatsListener(
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         // Media3 calls onPositionDiscontinuity for the OLD item first, so the
         // previous listen is already closed when this opens the next one.
-        tracker.onItemStarted(mediaItem?.mediaId)
+        // Only a resumed queue is set with a start position; new queues start at 0.
+        val startMs = if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+            player.currentPosition
+        } else {
+            0L
+        }
+        tracker.onItemStarted(mediaItem?.mediaId, startMs)
         rememberCurrentAndNext()
     }
 
@@ -89,7 +98,6 @@ class StatsListener(
                 oldMediaItemIndex = oldPosition.mediaItemIndex,
                 newMediaItemIndex = newPosition.mediaItemIndex,
                 oldTrackId = oldPosition.mediaItem?.mediaId,
-                oldPositionMs = oldPosition.positionMs,
             ),
         )
     }
@@ -118,12 +126,10 @@ class StatsListener(
         /**
          * Decide whether to emit a StatsEvent. Returns null when no emission
          * should be made: intra-track seek (user scrubbing within the same
-         * item), unresolved duration, missing track id, or an unrelated
-         * discontinuity reason.
+         * item), unresolved duration, missing track id, nothing heard (passed
+         * over while paused), or an unrelated discontinuity reason.
          *
-         * `oldPositionMs > cachedDurationMs` is clamped
-         * to `cachedDurationMs` (gapless decoder tail-trim can report a
-         * position slightly past the mathematical end).
+         * `listenedMs` may exceed the duration: rewinding replays music.
          *
          * Emits for AUTO_TRANSITION (track played to natural end)
          * AND for SEEK that crosses a media-item boundary (user pressed Next
@@ -134,7 +140,7 @@ class StatsListener(
             reason: Int,
             oldMediaItemIndex: Int,
             newMediaItemIndex: Int,
-            oldPositionMs: Long,
+            listenedMs: Long,
             cachedDurationMs: Long,
             cachedTrackId: String?,
         ): Emission? {
@@ -150,13 +156,11 @@ class StatsListener(
             if (!emitting) return null
             if (cachedDurationMs == C.TIME_UNSET || cachedDurationMs <= 0L) return null
             val trackId = cachedTrackId ?: return null
-            val clampedPlayed = oldPositionMs
-                .coerceAtLeast(0L)
-                .coerceAtMost(cachedDurationMs)  // gapless tail-trim
-            val kind = if (PlayClassifier.isPlay(clampedPlayed, cachedDurationMs)) "play" else "skip"
+            if (listenedMs <= 0L) return null
+            val kind = if (PlayClassifier.isPlay(listenedMs, cachedDurationMs)) "play" else "skip"
             return Emission(
                 trackId = trackId,
-                playedMs = clampedPlayed,
+                playedMs = listenedMs,
                 durationMs = cachedDurationMs,
                 kind = kind,
             )

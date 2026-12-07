@@ -85,7 +85,7 @@ The phone MUST be the single writer for any file bearing its own
 | `ts` | integer | yes | Unix milliseconds. See §5 for range. |
 | `kind` | string | yes | `"play"` or `"skip"`. Other values → ingester logs and skips the line. |
 | `track` | string | yes | sha256 of the track audio bytes, hex-encoded, lowercase, exactly 64 characters. |
-| `played_ms` | integer | yes | How long the user actually listened. MUST be `>= 0`. |
+| `played_ms` | integer | yes | How long the user actually listened: pauses and seeked-over parts excluded, replayed parts included, so it MAY exceed `duration_ms`. MUST be `>= 0`. Phones before 0.4.56 wrote the position at which the track was left instead. |
 | `duration_ms` | integer | yes | The track's full duration in ms. MUST be `>= 0`. |
 
 A "play" is an event the user materially listened to; a "skip" is one

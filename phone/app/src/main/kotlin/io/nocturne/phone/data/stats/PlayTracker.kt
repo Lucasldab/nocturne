@@ -1,5 +1,6 @@
 package io.nocturne.phone.data.stats
 
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Player
 
@@ -16,8 +17,15 @@ import androidx.media3.common.Player
  * One listen is open at a time: [onItemStarted] opens it and the first
  * emission for that track closes it, so a track that ended and is then removed
  * from the queue is not logged twice.
+ *
+ * Listening time is measured with a monotonic clock that only runs while the
+ * player is playing. The playback position is not used for it: jumping ahead
+ * would count music nobody heard, and rewinding would hide music heard twice.
  */
-class PlayTracker(private val maxRemembered: Int = 512) {
+class PlayTracker(
+    private val maxRemembered: Int = 512,
+    private val clockMs: () -> Long = SystemClock::elapsedRealtime,
+) {
 
     private val durations = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) =
@@ -27,13 +35,37 @@ class PlayTracker(private val maxRemembered: Int = 512) {
     var openTrackId: String? = null
         private set
 
+    /** Heard before this process started: a queue resumed in the middle of a song. */
+    private var resumedMs = 0L
+    private var listenedMs = 0L
+    private var playingSinceMs: Long? = null
+
+    fun onPlayingChanged(isPlaying: Boolean) {
+        settle()
+        playingSinceMs = if (isPlaying) clockMs() else null
+    }
+
+    /** Move the time since the last call into [listenedMs]. */
+    private fun settle() {
+        val since = playingSinceMs ?: return
+        val now = clockMs()
+        listenedMs += now - since
+        playingSinceMs = now
+    }
+
     fun onDurationKnown(trackId: String?, durationMs: Long) {
         if (trackId.isNullOrEmpty() || durationMs == C.TIME_UNSET || durationMs <= 0L) return
         durations[trackId] = durationMs
     }
 
-    fun onItemStarted(trackId: String?) {
-        openTrackId = trackId?.takeIf { it.isNotEmpty() }
+    /** [startPositionMs] is non-zero only when a saved queue resumes mid-song. */
+    fun onItemStarted(trackId: String?, startPositionMs: Long = 0L) {
+        val id = trackId?.takeIf { it.isNotEmpty() }
+        if (id != null && id == openTrackId) return
+        settle()
+        openTrackId = id
+        listenedMs = 0L
+        resumedMs = startPositionMs.coerceAtLeast(0L)
     }
 
     /** Auto-transition, a seek onto another item, or removal of the current item. */
@@ -42,16 +74,19 @@ class PlayTracker(private val maxRemembered: Int = 512) {
         oldMediaItemIndex: Int,
         newMediaItemIndex: Int,
         oldTrackId: String?,
-        oldPositionMs: Long,
     ): StatsListener.Emission? {
         val track = oldTrackId ?: openTrackId ?: return null
         if (track != openTrackId) return null
+        settle()
+        val durationMs = durations[track] ?: C.TIME_UNSET
+        // A queue saved at the very end of a song: that listen is already logged.
+        val resumed = if (resumedMs >= durationMs - END_TOLERANCE_MS) 0L else resumedMs
         val emission = StatsListener.decideEmission(
             reason = reason,
             oldMediaItemIndex = oldMediaItemIndex,
             newMediaItemIndex = newMediaItemIndex,
-            oldPositionMs = oldPositionMs,
-            cachedDurationMs = durations[track] ?: C.TIME_UNSET,
+            listenedMs = resumed + listenedMs,
+            cachedDurationMs = durationMs,
             cachedTrackId = track,
         ) ?: return null
         openTrackId = null
@@ -59,12 +94,15 @@ class PlayTracker(private val maxRemembered: Int = 512) {
     }
 
     /** STATE_ENDED: the last item of the queue played out, with no transition after it. */
-    fun onEnded(trackId: String?, positionMs: Long): StatsListener.Emission? =
+    fun onEnded(trackId: String?): StatsListener.Emission? =
         onDiscontinuity(
             reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
             oldMediaItemIndex = 0,
             newMediaItemIndex = 1,
             oldTrackId = trackId,
-            oldPositionMs = positionMs,
         )
+
+    private companion object {
+        const val END_TOLERANCE_MS = 1_000L
+    }
 }

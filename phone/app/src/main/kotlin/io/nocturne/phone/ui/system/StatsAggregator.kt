@@ -3,6 +3,7 @@ package io.nocturne.phone.ui.system
 import io.nocturne.phone.data.stats.StatsEvent
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -34,9 +35,11 @@ data class StatsView(
     val topPlayed: List<TopPlayedRow>,
     val perTrackPlays: Map<String, Int>,
     val perTrackListenedMs: Map<String, Long>,
-    val heatmap: Array<LongArray>,        // [day 0..6][hour 0..23]; day 6 = today
+    val heatmap: Array<LongArray>,        // [day 0..6][hour 0..23]; day 6 = today('s weekday)
     val heatmapNormalized: Array<FloatArray>,
     val windowStartMs: Long,
+    /** Weekday of each heatmap row; the last row is today. */
+    val heatmapDays: List<DayOfWeek> = emptyList(),
     /**
      * trackId -> max ev.ts observed for that track. Already computed inside
      * [StatsAggregator.aggregate]; exposed for the Tracks-tab "recently
@@ -90,14 +93,7 @@ object StatsAggregator {
         currentIds: Map<String, String> = emptyMap(),
     ): StatsView {
         val windowStartMs = if (allTime) Long.MIN_VALUE else nowMs - windowMs
-        // Anchor day 0 at the local-zone date corresponding to windowStart.
-        // For allTime we pin the heatmap anchor to the standard 7d window so
-        // the Stats screen's heatmap still reads correctly when an
-        // allTime-aggregated view is reused there (defensive — current
-        // callers don't share views across screens).
-        val windowStartDateAnchor: Long = if (allTime) nowMs - WEEK_MS else windowStartMs
-        val windowStartDate: LocalDate =
-            Instant.ofEpochMilli(windowStartDateAnchor).atZone(zone).toLocalDate()
+        val today: LocalDate = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
 
         val perTrack = HashMap<String, IntArray>()       // count
         val perTrackMs = HashMap<String, Long>()         // listened ms per track
@@ -138,14 +134,14 @@ object StatsAggregator {
                     // Time counts for skips too: it was listened to.
                     totalListenedMs += ev.playedMs
                     perTrackMs[track] = (perTrackMs[track] ?: 0L) + ev.playedMs
-                    // Heatmap is fixed 7d × 24h regardless of window — for
-                    // longer windows we compress to the last 7 days.
+                    // The week shows its seven dates; longer windows add up every
+                    // Monday, every Tuesday, and so on.
                     val ldt = Instant.ofEpochMilli(ev.ts).atZone(zone).toLocalDateTime()
                     val playedDate = ldt.toLocalDate()
-                    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
                     val daysFromNow = (today.toEpochDay() - playedDate.toEpochDay()).toInt()
-                    if (daysFromNow in 0..6) {
-                        val dayIdx = (6 - daysFromNow).coerceIn(0, 6)
+                    val rowsBack = if (windowMs > WEEK_MS) Math.floorMod(daysFromNow, 7) else daysFromNow
+                    if (rowsBack in 0..6) {
+                        val dayIdx = 6 - rowsBack
                         val hourIdx = ldt.hour.coerceIn(0, 23)
                         heatmap[dayIdx][hourIdx] += ev.playedMs
                     }
@@ -188,11 +184,8 @@ object StatsAggregator {
             perTrackListenedMs = perTrackMs,
             heatmap = heatmap,
             heatmapNormalized = heatmapNormalized,
-            // For allTime, return the heatmap anchor (last 7d) so the Stats
-            // screen's heatmap day-row labels stay coherent if a caller ever
-            // shares an allTime view; the timestamp filter itself is not
-            // re-derived from this field downstream.
-            windowStartMs = if (allTime) windowStartDateAnchor else windowStartMs,
+            windowStartMs = windowStartMs,
+            heatmapDays = (6L downTo 0L).map { today.minusDays(it).dayOfWeek },
             perTrackLastTs = perTrackLastTs.toMap(),
         )
     }

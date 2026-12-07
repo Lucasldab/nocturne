@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -34,15 +33,13 @@ import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.db.entity.TrackEntity
 import io.nocturne.phone.ui.browser.components.SwipeQueueActions
 import io.nocturne.phone.ui.settings.RelativeTimeFormatter
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 
 /**
  * Stats / listening dashboard, an inline utility-mode content slot (no
  * Scaffold / TopAppBar / back-button — the BrowserRoot shell owns chrome).
  *
- * Hero counts (listened / plays / unique) + 7d × 24h heatmap + top-played
+ * Hero counts (listened / plays / unique) + weekday × 24h heatmap + top-played
  * list. All data is aggregated by StatsAggregator from the local
  * phone-<deviceid>.jsonl; absent file → all-zero render.
  */
@@ -118,7 +115,7 @@ fun StatsScreen(
             StatCard(label = "unique",   value = view.uniqueTrackCount.toString(),      modifier = Modifier.weight(1f))
         }
 
-        SectionHeader("heatmap · hour × day")
+        SectionHeader(if (window == StatsWindow.Week) "heatmap · hour × day" else "heatmap · hour × weekday")
         Heatmap(view = view)
 
         SectionHeader("top played")
@@ -272,15 +269,12 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun Heatmap(view: StatsView) {
-    val zone = ZoneId.systemDefault()
-    val windowStartDate = Instant.ofEpochMilli(view.windowStartMs).atZone(zone).toLocalDate()
     // LocalConfiguration is observable; survives runtime locale changes without
     // calling Locale.getDefault() inside the composable (NonObservableLocale lint).
     val locale = LocalConfiguration.current.locales[0]
-    val weekdayFmt = remember(locale) { DateTimeFormatter.ofPattern("EEE", locale) }
     Column {
         for (d in 0..6) {
-            val dayLabel = windowStartDate.plusDays(d.toLong()).format(weekdayFmt)
+            val dayLabel = view.heatmapDays.getOrNull(d)?.getDisplayName(TextStyle.SHORT, locale).orEmpty()
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier

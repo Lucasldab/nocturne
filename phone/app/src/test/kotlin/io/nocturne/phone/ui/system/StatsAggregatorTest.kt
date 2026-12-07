@@ -170,4 +170,41 @@ class StatsAggregatorTest {
         assertEquals(2, v.uniqueTrackCount)
         assertEquals(180_000L, v.perTrackListenedMs["new"])
     }
+
+    private fun playDaysAgo(days: Long, ms: Long = 60_000L) =
+        "{\"v\":1,\"ts\":${now - days * 86_400_000L - 3_600_000L},\"kind\":\"play\",\"track\":\"a\",\"played_ms\":$ms,\"duration_ms\":$ms}"
+
+    @Test
+    fun longer_windows_add_up_the_same_weekday_and_hour() {
+        // now is Tuesday 12:00; every play is at 11:00. 0, 7 and 21 days ago are Tuesdays.
+        val lines = listOf(0L, 7L, 21L, 8L).map { playDaysAgo(it) }
+        val month = StatsAggregator.aggregate(
+            lines.iterator(), now, ZoneOffset.UTC, windowMs = StatsAggregator.MONTH_MS,
+        )
+        assertEquals(180_000L, month.heatmap[6][11])
+        assertEquals(60_000L, month.heatmap[5][11])
+        assertEquals(month.totalListenedMs, month.heatmap.sumOf { it.sum() })
+    }
+
+    @Test
+    fun week_heatmap_keeps_to_the_last_seven_dates() {
+        // 6 days 23 h ago is inside the window but on the date a week before today.
+        val edge = now - StatsAggregator.WEEK_MS + 3_600_000L
+        val line = "{\"v\":1,\"ts\":$edge,\"kind\":\"play\",\"track\":\"a\",\"played_ms\":1000,\"duration_ms\":1000}"
+        val v = StatsAggregator.aggregate(listOf(line).iterator(), now, ZoneOffset.UTC)
+        assertEquals(1, v.playCount)
+        assertEquals(0L, v.heatmap.sumOf { it.sum() })
+    }
+
+    @Test
+    fun last_heatmap_row_is_labelled_today_in_every_window() {
+        for (w in StatsWindow.entries) {
+            val v = StatsAggregator.aggregate(
+                listOf(playDaysAgo(0)).iterator(), now, ZoneOffset.UTC, windowMs = w.ms,
+            )
+            assertEquals(60_000L, v.heatmap[6][11])
+            assertEquals(java.time.DayOfWeek.TUESDAY, v.heatmapDays[6])
+            assertEquals(java.time.DayOfWeek.WEDNESDAY, v.heatmapDays[0])
+        }
+    }
 }

@@ -4,7 +4,7 @@
  * Pinned paths the daemon owns:
  *   - DB file              (XDG_DATA_HOME)
  *   - PID / watch lockfile (XDG_CACHE_HOME)
- *   - config.toml          (XDG_CONFIG_HOME)
+ *   - config.toml, genres.tsv (XDG_CONFIG_HOME)
  *
  * Buffers are static (per-process); callers must not free.
  */
@@ -82,6 +82,17 @@ const char *paths_config_file(void)
     cached = resolve_xdg(buf, sizeof(buf),
                          "XDG_CONFIG_HOME", ".config",
                          "nocturne/config.toml");
+    return cached;
+}
+
+const char *paths_genres_file(void)
+{
+    static char buf[1024];
+    static const char *cached = NULL;
+    if (cached) return cached;
+    cached = resolve_xdg(buf, sizeof(buf),
+                         "XDG_CONFIG_HOME", ".config",
+                         "nocturne/genres.tsv");
     return cached;
 }
 

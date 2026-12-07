@@ -7,6 +7,9 @@
  * the single string in a one-element array. track_number / disc_number
  * stored as "5/12" → integer 5 (drop the total).
  *
+ * Genre: an entry in genres.tsv (genres.h) replaces the stored tag, in the
+ * catalog only.
+ *
  * Path normalisation: load `scan_meta.library_root`; strip prefix from
  * each track's absolute path. Rows whose path doesn't begin with the
  * prefix emit it unchanged.
@@ -19,6 +22,8 @@
 
 #include "catalog.h"
 #include "db.h"
+#include "genres.h"
+#include "paths.h"
 #include "track_repo.h"
 
 #include <ctype.h>
@@ -130,6 +135,7 @@ int catalog_emit_at(struct nocturne_db *db, FILE *f, const char *generated_at)
     json_object_set_new(root, "generated_at", json_string(stamp ? stamp : ""));
     free(now);
 
+    json_t *genres = genres_load(paths_genres_file());
     json_t *tracks = json_array();
     sqlite3_stmt *st = NULL;
     /* LEFT JOIN residency_state so we can override path/size/format with
@@ -145,6 +151,7 @@ int catalog_emit_at(struct nocturne_db *db, FILE *f, const char *generated_at)
         "LEFT JOIN residency_state r ON r.sha256 = t.sha256 "
         "ORDER BY t.sha256 ASC";
     if (sqlite3_prepare_v2(raw, sql, -1, &st, NULL) != SQLITE_OK) {
+        json_decref(genres);
         json_decref(root);
         free(library_root);
         return -1;
@@ -191,7 +198,11 @@ int catalog_emit_at(struct nocturne_db *db, FILE *f, const char *generated_at)
         json_object_set_new(t, "track", as_json_track_int(tn));
         json_object_set_new(t, "disc", as_json_track_int(dn));
         json_object_set_new(t, "year", as_json_track_int(year));
-        json_object_set_new(t, "genre", as_json_array(genre));
+        const char *by = json_string_value(json_array_get(json_object_get(t, "album_artist"), 0));
+        if (!by) by = json_string_value(json_array_get(json_object_get(t, "artist"), 0));
+        const char *curated = genres_lookup(genres, by, album, title);
+        json_object_set_new(t, "genre", curated ? json_pack("[s]", curated)
+                                                : as_json_array(genre));
         if (sqlite3_column_type(st, 13) == SQLITE_NULL) {
             json_object_set_new(t, "duration_ms", json_null());
         } else {
@@ -211,6 +222,7 @@ int catalog_emit_at(struct nocturne_db *db, FILE *f, const char *generated_at)
 
     int rc = json_dumpf(root, f, JSON_INDENT(2) | JSON_SORT_KEYS);
 
+    json_decref(genres);
     json_decref(root);
     free(library_root);
     return rc;

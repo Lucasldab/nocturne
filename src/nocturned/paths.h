@@ -11,6 +11,7 @@ const char *paths_pidfile(void);     /* ${XDG_CACHE_HOME:-$HOME/.cache}/nocturne
  * watcher now takes only around a scan so short write commands can run. */
 const char *paths_watch_pidfile(void);
 const char *paths_config_file(void); /* ${XDG_CONFIG_HOME:-$HOME/.config}/nocturne/config.toml */
+const char *paths_genres_file(void); /* genres.tsv beside config.toml; see genres.h */
 
 /* mkdir -p equivalent. Returns 0 on success or if already exists, -1 on
  * error with errno set. `mode` is applied to created components. */

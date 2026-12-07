@@ -78,6 +78,10 @@ resolver stays under 70% of `bytes` to leave headroom on the phone's filesystem.
 Every option is described in
 [`config/nocturne.toml.example`](../config/nocturne.toml.example).
 
+To correct genres without touching the audio files, add `~/.config/nocturne/genres.tsv`,
+one tab-separated line each: artist, album or `*`, title or `*`, genre. The most specific
+line wins, and tracks without one keep their own tag.
+
 Also create the meta folder:
 
 ```sh

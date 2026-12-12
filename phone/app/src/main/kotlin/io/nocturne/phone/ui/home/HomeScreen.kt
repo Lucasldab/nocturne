@@ -51,6 +51,25 @@ fun HomeScreen(vm: HomeViewModel) {
     LazyColumn(modifier = Modifier.fillMaxWidth()) {
         item {
             Spacer(Modifier.height(8.dp))
+            SectionLabel("new to you", state.recommendations.size)
+        }
+        if (state.recommendations.isEmpty() && !state.loading) {
+            item { Hint("no recommendations yet") }
+        }
+        items(state.recommendations, key = { it.artistMbid.ifBlank { it.name } }) { rec ->
+            val q = rec.query ?: rec.name
+            FeedRow(
+                title = rec.topTrack ?: rec.name,
+                subtitle = if (rec.topTrack != null) rec.name else rec.comment,
+                // "because you listen to X" is the whole point — show the seed.
+                trailing = rec.because.firstOrNull()?.let { "← $it" } ?: "",
+                requested = q in state.requested,
+                onTap = { vm.fetch(q) },
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(20.dp))
             SectionLabel("this week", state.picks.size)
         }
         if (state.picks.isEmpty()) {
@@ -69,25 +88,6 @@ fun HomeScreen(vm: HomeViewModel) {
                 trailing = pick.album,
                 requested = pick.query in state.requested,
                 onTap = { vm.fetch(pick.query) },
-            )
-        }
-
-        item {
-            Spacer(Modifier.height(20.dp))
-            SectionLabel("new to you", state.recommendations.size)
-        }
-        if (state.recommendations.isEmpty() && !state.loading) {
-            item { Hint("no recommendations yet") }
-        }
-        items(state.recommendations, key = { it.artistMbid.ifBlank { it.name } }) { rec ->
-            val q = rec.query ?: rec.name
-            FeedRow(
-                title = rec.topTrack ?: rec.name,
-                subtitle = if (rec.topTrack != null) rec.name else rec.comment,
-                // "because you listen to X" is the whole point — show the seed.
-                trailing = rec.because.firstOrNull()?.let { "← $it" } ?: "",
-                requested = q in state.requested,
-                onTap = { vm.fetch(q) },
             )
         }
         item { Spacer(Modifier.height(24.dp)) }

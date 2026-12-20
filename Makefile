@@ -83,6 +83,12 @@ Q := $(if $(V),,@)
 # 0.2.0-dev/phase-02 while the tags said v0.4.41-dev).
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
 CFLAGS += -DNOCTURNE_VERSION=\"$(VERSION)\"
+# A changed -D makes make rebuild nothing, so cli.o kept the version of the
+# commit that first compiled it (hearth's 2026-12-20 build still said
+# v0.4.57-dev-1-g8a2b1ae). The stamp is rewritten only when the version
+# changes, and cli.o depends on it.
+VERSION_STAMP := $(BUILDDIR)/version.txt
+$(shell mkdir -p $(BUILDDIR) && { [ "$$(cat $(VERSION_STAMP) 2>/dev/null)" = "$(VERSION)" ] || printf '%s\n' "$(VERSION)" > $(VERSION_STAMP); })
 
 # Never leave a half-written target behind for make to trust next run.
 .DELETE_ON_ERROR:
@@ -264,6 +270,8 @@ src/nocturned/_schema_%.h: schema/%.sql
 
 # --- Nocturned production build rules ---
 $(BUILDDIR)/nocturned-obj/migrations.o: $(SCHEMA_HDRS)
+
+$(BUILDDIR)/nocturned-obj/cli.o: $(VERSION_STAMP)
 
 $(BUILDDIR)/nocturned-obj/%.o: src/nocturned/%.c | $(BUILDDIR)/nocturned-obj
 	$(Q)$(CC) $(CFLAGS) $(SQLITE_CFLAGS) $(TAGLIB_CFLAGS) $(JANSSON_CFLAGS) $(CURL_CFLAGS) -Isrc -Isrc/tagcheck -c $< -o $@

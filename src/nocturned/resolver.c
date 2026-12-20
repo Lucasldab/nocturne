@@ -290,14 +290,23 @@ static int cmp_ranked(const void *a, const void *b)
     return strcmp(x->sha, y->sha);
 }
 
+unsigned long resolver_week_seed(const struct tm *utc)
+{
+    char buf[32];
+    /* %G%V is ISO year + ISO week. */
+    strftime(buf, sizeof(buf), "%G%V", utc);
+    /* XOR, not OR: OR-ing with 0xDEADBEEF hid almost every bit the week
+     * number changes in, so the 53 weeks of 2026 got only two seeds and
+     * exploration sat still for weeks at a time. XOR keeps every week
+     * distinct. */
+    return strtoul(buf, NULL, 10) ^ 0xDEADBEEFUL;
+}
+
 static unsigned long iso_week_seed(void)
 {
     time_t now = time(NULL);
     struct tm tm; gmtime_r(&now, &tm);
-    char buf[32];
-    /* %G%V is ISO year + ISO week. */
-    strftime(buf, sizeof(buf), "%G%V", &tm);
-    return strtoul(buf, NULL, 10) | 0xDEADBEEFUL;
+    return resolver_week_seed(&tm);
 }
 
 /* === hysteresis (prev manifest) ========================================== */

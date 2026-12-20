@@ -19,6 +19,7 @@
  *  15. Exploration picks are stable under candidate-set changes.
  *  16. Sync eligibility: unsynced/rested/blacklisted tracks take no cap or
  *      bucket slots; an expired rest is eligible again.
+ *  17. The default exploration seed differs from week to week.
  */
 
 #define _GNU_SOURCE
@@ -27,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <sqlite3.h>
@@ -499,6 +501,37 @@ int main(int argc, char **argv)
 
         config_free(&cfg);
         db_close(db); unlink(dbp); free(dbp);
+    }
+
+    /* 17. The default exploration seed changes every ISO week. It used to
+     *     be the week number OR-ed with a constant that hid almost every bit
+     *     the week changes in: 2026 had two seeds for 53 weeks, so the
+     *     exploration bucket stayed the same for months. */
+    {
+        static const char *const days[] = {
+            "2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14",
+            "2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11",
+        };
+        const size_t n = sizeof(days) / sizeof(days[0]);
+        unsigned long seeds[sizeof(days) / sizeof(days[0])];
+        for (size_t i = 0; i < n; i++) {
+            struct tm tm = {0};
+            strptime(days[i], "%Y-%m-%d", &tm);
+            tm.tm_hour = 12;
+            timegm(&tm);  /* fills tm_wday / tm_yday for %G%V */
+            seeds[i] = resolver_week_seed(&tm);
+        }
+        int distinct = 1;
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = i + 1; j < n; j++)
+                if (seeds[i] == seeds[j]) distinct = 0;
+        expect(distinct, "explore: every week gets its own default seed");
+
+        struct tm mon = {0}, sun = {0};
+        strptime("2026-12-14", "%Y-%m-%d", &mon); timegm(&mon);
+        strptime("2026-12-20", "%Y-%m-%d", &sun); timegm(&sun);
+        expect(resolver_week_seed(&mon) == resolver_week_seed(&sun),
+               "explore: the seed holds for the whole ISO week");
     }
 
     return test_finish(__FILE__);

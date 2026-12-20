@@ -34,6 +34,11 @@ int resolver_run(struct nocturne_db *db,
 
 void manifest_free(struct manifest *m);
 
+struct tm;
+/* Default exploration seed for the ISO week containing `utc` (used when
+ * config random_seed is 0). Different for every week, the same within one. */
+unsigned long resolver_week_seed(const struct tm *utc);
+
 /* Stable JSON emitter. Keys in fixed order; tracks sorted by sha256;
  * buckets sorted alphabetically per track; trailing newline. Used by
  * the golden tests. Returns 0 on success, -1 on write error. */

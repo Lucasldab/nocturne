@@ -117,7 +117,7 @@ NOCTURNED_TEST_BINS := $(NOCTURNED_TEST_SRC_NAMES:%.c=$(BUILDDIR)/tests/%)
 
 ALL_TEST_BINS := $(TAGCHECK_TEST_BINS) $(NOCTURNED_TEST_BINS)
 
-.PHONY: all tagcheck nocturned test test-c test-transcode-level test-integration test-integration-rotate test-integration-ingest test-stignore-perf test-e2e-watch test-no-network test-jsonl-goldens clean help fixtures compile-commands
+.PHONY: all tagcheck nocturned test test-c test-transcode-level test-cli-safety test-integration test-integration-rotate test-integration-ingest test-stignore-perf test-e2e-watch test-no-network test-jsonl-goldens clean help fixtures compile-commands
 
 all: tagcheck nocturned
 
@@ -127,7 +127,7 @@ nocturned: $(BIN_NOCTURNED)
 # Top-level test target: C suites, then integration shell tests, then the
 # CROSS-03 no-network audit. Stop on any failure so we don't paper over a
 # regression in earlier layers.
-test: test-c test-integration test-integration-rotate test-integration-ingest test-transcode-level test-e2e-watch test-jsonl-goldens test-no-network
+test: test-c test-integration test-integration-rotate test-integration-ingest test-transcode-level test-cli-safety test-e2e-watch test-jsonl-goldens test-no-network
 	@echo "==> All test suites PASSED"
 
 # Regenerate compile_commands.json for clangd. Requires bear (Arch: pacman -S bear).
@@ -179,6 +179,14 @@ test-transcode-level: $(BIN_NOCTURNED)
 	@echo "==> Running tests/test_transcode_level.sh"
 	@bash tests/test_transcode_level.sh; rc=$$?; \
 	if [ $$rc = 77 ]; then echo "==> SKIPPED (ffmpeg/libopus/sqlite3 missing)"; exit 0; \
+	elif [ $$rc != 0 ]; then exit $$rc; fi
+
+# Commands that can lose music: delete, transcode-migrate, cycle, watch
+# (stub ffmpeg; needs sqlite3 and flock; skips without).
+test-cli-safety: $(BIN_NOCTURNED) $(FIXTURES_DIR)/.fixtures.stamp
+	@echo "==> Running tests/test_cli_safety.sh"
+	@bash tests/test_cli_safety.sh; rc=$$?; \
+	if [ $$rc = 77 ]; then echo "==> SKIPPED (sqlite3/flock missing)"; exit 0; \
 	elif [ $$rc != 0 ]; then exit $$rc; fi
 
 # Phase 3 informational benchmark — path-layout vs pattern-list. Slow

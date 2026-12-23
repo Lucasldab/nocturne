@@ -130,18 +130,14 @@ void library_files_tidy(struct nocturne_db *db, const char *library_root,
 /* Remove every file `sha` owns: the resident transcode, then the archive
  * source (ENOENT is fine; counted in files_removed / bytes_freed / errors),
  * then call `forget` to drop its rows. If a file cannot be removed, stops
- * there and returns -1 without calling `forget`, so nothing is recorded as
+ * there and returns 1 without calling `forget`, so nothing is recorded as
  * deleted while its audio is still on disk. Only when `forget` returns
  * 0: if the album folder is left holding nothing but covers (and so is its
  * resident twin), remove the covers and the emptied album and artist
- * folders. Returns forget's result. */
+ * folders. Otherwise returns forget's result. */
 int library_files_remove_track(struct nocturne_db *db, const char *sha,
                                int (*forget)(struct nocturne_db *db,
                                              const char *sha, void *ctx),
                                void *ctx, struct action_stats *out);
-
-/* rmdir the album and artist folders of `track_path` if empty. Never goes
- * above the artist folder. Best-effort. */
-void library_files_prune_album_dirs(const char *track_path);
 
 #endif /* NOCTURNE_NOCTURNED_LIBRARY_FILES_H */

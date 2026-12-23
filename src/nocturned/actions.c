@@ -33,8 +33,9 @@
  *   - The beets row is not touched: nocturned knows nothing about beets.
  *     music-import runs music-prune-orphans before each import.
  *
- * Album-level: resolves album_id → all track shas → iterate. After all
- * tracks deleted, attempt rmdir on the now-empty album + artist dirs.
+ * There are no album-level actions. The phone's album id is a hash of the
+ * album artist and title that the daemon does not store, and a wrong match
+ * would delete music. The phone sends one action per track instead.
  */
 
 #define _GNU_SOURCE
@@ -62,38 +63,32 @@ static void iso_now_buf(char buf[40])
     strftime(buf, 40, "%Y-%m-%dT%H:%M:%SZ", &tm);
 }
 
-/* Pull a single TEXT column from a single-row query. Caller frees. */
-static char *fetch_text(struct sqlite3 *raw, const char *sql, const char *bind)
-{
-    sqlite3_stmt *st = NULL;
-    if (sqlite3_prepare_v2(raw, sql, -1, &st, NULL) != SQLITE_OK) return NULL;
-    sqlite3_bind_text(st, 1, bind, -1, SQLITE_TRANSIENT);
-    char *out = NULL;
-    if (sqlite3_step(st) == SQLITE_ROW) {
-        const unsigned char *t = sqlite3_column_text(st, 0);
-        if (t) out = strdup((const char *) t);
-    }
-    sqlite3_finalize(st);
-    return out;
-}
-
-int unsync_track(struct nocturne_db *db, const char *sha, struct action_stats *out)
+int unsync_track(struct nocturne_db *db, const char *sha, long long ts_ms,
+                 struct action_stats *out)
 {
     if (!db || !sha || !out) return -1;
     struct sqlite3 *raw = db_handle(db);
     if (!raw) return -1;
     char iso[40]; iso_now_buf(iso);
 
-    /* Clear any pin. */
+    /* Clear any pin, and record when: a pin event older than this unsync that
+     * is only ingested later must not bring the track back. */
     {
         sqlite3_stmt *st = NULL;
-        sqlite3_prepare_v2(raw,
-            "UPDATE pins SET pinned=0, updated_at=? "
-            "WHERE id=? AND unit='track'", -1, &st, NULL);
-        sqlite3_bind_text(st, 1, iso, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(st, 2, sha, -1, SQLITE_TRANSIENT);
-        sqlite3_step(st);
+        int ok = sqlite3_prepare_v2(raw,
+            "INSERT INTO pins (unit, id, pinned, updated_at, ts) "
+            "SELECT 'track', sha256, 0, ?2, ?3 FROM tracks WHERE sha256=?1 "
+            "ON CONFLICT(unit, id) DO UPDATE SET pinned=0, "
+            "  updated_at=excluded.updated_at, ts=MAX(pins.ts, excluded.ts)",
+            -1, &st, NULL) == SQLITE_OK;
+        if (ok) {
+            sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(st, 2, iso, -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(st, 3, ts_ms);
+            ok = sqlite3_step(st) == SQLITE_DONE;
+        }
         sqlite3_finalize(st);
+        if (!ok) { out->errors++; return -1; }
     }
     /* Add the override. */
     {
@@ -101,7 +96,9 @@ int unsync_track(struct nocturne_db *db, const char *sha, struct action_stats *o
         sqlite3_prepare_v2(raw,
             "INSERT INTO unsync_overrides (sha256, until, added_at) "
             "VALUES (?, NULL, ?) "
-            "ON CONFLICT(sha256) DO UPDATE SET added_at=excluded.added_at",
+            /* A plain unsync has no end, also when a timed rest was running. */
+            "ON CONFLICT(sha256) DO UPDATE SET until=excluded.until, "
+            "  added_at=excluded.added_at",
             -1, &st, NULL);
         sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(st, 2, iso, -1, SQLITE_TRANSIENT);
@@ -167,98 +164,8 @@ int delete_track_everywhere(struct nocturne_db *db, const char *sha,
 {
     if (!db || !sha || !out) return -1;
     if (!db_handle(db)) return -1;
-    if (library_files_remove_track(db, sha, blacklist_and_forget, out, out) != 0)
-        return -1;
+    int rc = library_files_remove_track(db, sha, blacklist_and_forget, out, out);
+    if (rc != 0) return rc;
     out->touched++;
-    return 0;
-}
-
-/* Resolve album_id → list of track shas. Caller frees `shas` (an array of
- * strdup'd strings) and the array itself. Returns count, 0 on no-match.
- *
- * The daemon's `tracks` schema has no `album_id` column — it stores
- * `album_artist` and `album` strings. The phone derives its album_id as
- * `sha256hex("$album_artist $album.lowercase()")` (see phone
- * CatalogImporter.kt). The two id surfaces don't line up, so any incoming
- * album-unit action degrades to a no-op here rather than crashing the
- * ingest pipeline. The proper fix is a schema migration adding album_id, or
- * daemon-side hash derivation matching the phone. Until then: log + return
- * 0 so the cycle doesn't abort and the JSONL offset still advances. */
-static long long album_track_shas(struct sqlite3 *raw, const char *album_id,
-                                  char ***shas_out)
-{
-    *shas_out = NULL;
-    sqlite3_stmt *st = NULL;
-    int prep_rc = sqlite3_prepare_v2(raw,
-            "SELECT sha256 FROM tracks WHERE album_id=? ORDER BY sha256",
-            -1, &st, NULL);
-    if (prep_rc != SQLITE_OK) {
-        fprintf(stderr,
-            "actions: album lookup unsupported (album_id column missing); "
-            "skipping album action for id=%.16s... (rc=%d)\n",
-            album_id, prep_rc);
-        return 0;
-    }
-    sqlite3_bind_text(st, 1, album_id, -1, SQLITE_TRANSIENT);
-    char **arr = NULL;
-    long long n = 0, cap = 0;
-    while (sqlite3_step(st) == SQLITE_ROW) {
-        const unsigned char *s = sqlite3_column_text(st, 0);
-        if (!s) continue;
-        if (n == cap) {
-            cap = cap ? cap * 2 : 16;
-            arr = realloc(arr, cap * sizeof(*arr));
-        }
-        arr[n++] = strdup((const char *) s);
-    }
-    sqlite3_finalize(st);
-    *shas_out = arr;
-    return n;
-}
-
-int unsync_album(struct nocturne_db *db, const char *album_id,
-                 struct action_stats *out)
-{
-    if (!db || !album_id || !out) return -1;
-    char **shas = NULL;
-    long long n = album_track_shas(db_handle(db), album_id, &shas);
-    if (n < 0) return -1;
-    for (long long i = 0; i < n; i++) {
-        unsync_track(db, shas[i], out);
-        free(shas[i]);
-    }
-    free(shas);
-    return 0;
-}
-
-int delete_album_everywhere(struct nocturne_db *db, const char *album_id,
-                            struct action_stats *out)
-{
-    if (!db || !album_id || !out) return -1;
-    char **shas = NULL;
-    long long n = album_track_shas(db_handle(db), album_id, &shas);
-    if (n < 0) return -1;
-
-    /* Capture one path before deleting so we know the album dir to prune. */
-    char *sample_archive = NULL;
-    char *sample_transcode = NULL;
-    if (n > 0) {
-        sample_archive = fetch_text(db_handle(db),
-            "SELECT path FROM tracks WHERE sha256=?", shas[0]);
-        sample_transcode = fetch_text(db_handle(db),
-            "SELECT transcode_path FROM residency_state WHERE sha256=?", shas[0]);
-    }
-
-    for (long long i = 0; i < n; i++) {
-        delete_track_everywhere(db, shas[i], out);
-        free(shas[i]);
-    }
-    free(shas);
-
-    /* Prune empty album + artist dirs (rmdir refuses non-empty dirs). */
-    if (sample_archive) library_files_prune_album_dirs(sample_archive);
-    if (sample_transcode) library_files_prune_album_dirs(sample_transcode);
-    free(sample_archive);
-    free(sample_transcode);
     return 0;
 }

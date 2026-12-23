@@ -489,7 +489,7 @@ static void test_remove_track_unlink_fails(void)
     struct action_stats a = {0};
     g_forget_calls = 0;
     int rc = library_files_remove_track(l.db, SHA_A, forget_ok, NULL, &a);
-    expect(rc == -1 && a.errors == 1 && g_forget_calls == 0,
+    expect(rc == 1 && a.errors == 1 && g_forget_calls == 0,
            "remove: a file that stays is not forgotten");
     lib_close(&l);
 }

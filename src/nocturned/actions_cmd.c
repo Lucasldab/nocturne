@@ -1,14 +1,15 @@
 /*
  * actions_cmd.c — `nocturned unsync` + `nocturned delete` CLI handlers.
  *
- * Single-writer lock acquired for the duration. Both ops are no-ops if the
- * target sha doesn't exist (no row → nothing to unsync/delete; exit 0).
+ * Single-writer lock acquired for the duration. The target is a track's
+ * sha256 or a prefix of it, at least 8 characters and matching one track.
  *
  * Exit codes:
  *   0  success (touched >= 1)
- *   1  partial (touched > 0 && errors > 0) or no rows matched
+ *   1  no track matched, or its files could not be removed
  *   3  hard error (lock failure, db open failed, run -1, missing positional)
  *   4  lock busy
+ *   64 bad arguments, --album included (see actions.c)
  */
 
 #define _GNU_SOURCE
@@ -19,18 +20,59 @@
 #include "lock.h"
 #include "paths.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+
+#include <sqlite3.h>
+
+/* Track whose sha256 starts with `prefix` (lowercase hex) into `out`.
+ * Returns how many match, counting to 2, or -1 on a DB error. */
+static int resolve_track(struct sqlite3 *raw, const char *prefix, char out[65])
+{
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(raw,
+            "SELECT sha256 FROM tracks "
+            "WHERE sha256 >= ?1 AND sha256 < ?1 || 'g' LIMIT 2",
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_text(st, 1, prefix, -1, SQLITE_TRANSIENT);
+    int n = 0, rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+        snprintf(out, 65, "%s", (const char *) sqlite3_column_text(st, 0));
+        n++;
+    }
+    sqlite3_finalize(st);
+    return rc == SQLITE_DONE ? n : -1;
+}
 
 static int run_with_lock(struct cli_args *args, int is_delete)
 {
     if (!args || !args->action_target) {
         fprintf(stderr,
-            "nocturned %s: missing positional (sha256 hex or album_id)\n",
+            "nocturned %s: missing positional (track sha256 or a prefix of it)\n",
             is_delete ? "delete" : "unsync");
         return NOCT_EXIT_USAGE;
     }
+
+    const char *cmd = is_delete ? "delete" : "unsync";
+    if (args->action_is_album) {
+        fprintf(stderr,
+            "nocturned %s: album actions are not supported; run it once per "
+            "track. Nothing was changed.\n", cmd);
+        return NOCT_EXIT_USAGE;
+    }
+    char id[65];
+    size_t len = strlen(args->action_target);
+    if (len < 8 || len > 64 ||
+        strspn(args->action_target, "0123456789abcdefABCDEF") != len) {
+        fprintf(stderr, "nocturned %s: '%s' is not a track id (8 to 64 hex "
+                "characters)\n", cmd, args->action_target);
+        return NOCT_EXIT_USAGE;
+    }
+    for (size_t i = 0; i <= len; i++)
+        id[i] = (char) tolower((unsigned char) args->action_target[i]);
 
     if (is_delete && !args->action_yes) {
         fprintf(stderr,
@@ -57,23 +99,25 @@ static int run_with_lock(struct cli_args *args, int is_delete)
     struct nocturne_db *db = db_open(db_path, NULL, NULL);
     if (!db) { lock_release(lock); return 3; }
 
-    struct action_stats stats = {0};
-    int rc;
-    if (args->action_is_album) {
-        rc = is_delete
-             ? delete_album_everywhere(db, args->action_target, &stats)
-             : unsync_album(db, args->action_target, &stats);
-    } else {
-        rc = is_delete
-             ? delete_track_everywhere(db, args->action_target, &stats)
-             : unsync_track(db, args->action_target, &stats);
+    char sha[65];
+    int found = resolve_track(db_handle(db), id, sha);
+    if (found != 1) {
+        fprintf(stderr, found < 0 ? "nocturned %s: looking up %s failed\n"
+                      : found > 1 ? "nocturned %s: %s matches several tracks; use more characters\n"
+                                  : "nocturned %s: no track with id %s\n", cmd, id);
+        db_close(db);
+        lock_release(lock);
+        return found < 0 ? 3 : 1;
     }
 
+    struct action_stats stats = {0};
+    int rc = is_delete
+             ? delete_track_everywhere(db, sha, &stats)
+             : unsync_track(db, sha, (long long) time(NULL) * 1000, &stats);
+
     fprintf(stdout,
-        "%s: target=%s%s touched=%lld files_removed=%lld bytes_freed=%lld errors=%lld\n",
-        is_delete ? "delete" : "unsync",
-        args->action_target,
-        args->action_is_album ? " (album)" : "",
+        "%s: target=%s touched=%lld files_removed=%lld bytes_freed=%lld errors=%lld\n",
+        cmd, sha,
         stats.touched, stats.files_removed, stats.bytes_freed, stats.errors);
 
     db_close(db);

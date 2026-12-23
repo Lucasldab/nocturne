@@ -1223,7 +1223,9 @@ static long long fetch_size_bytes(struct sqlite3 *raw, const char *sha)
     return n;
 }
 
-void library_files_prune_album_dirs(const char *path)
+/* rmdir the album and artist folders of `path` if empty. Never goes above the
+ * artist folder. Best-effort. */
+static void prune_album_dirs(const char *path)
 {
     char *dup = strdup(path);
     if (!dup) return;
@@ -1283,7 +1285,7 @@ static void remove_album_leftovers(const char *track_path)
             unlink(cover);
             free(cover);
         }
-        library_files_prune_album_dirs(track_path);
+        prune_album_dirs(track_path);
     }
     free(twin);
     free(dir);
@@ -1311,7 +1313,7 @@ int library_files_remove_track(struct nocturne_db *db, const char *sha,
         } else if (errno != ENOENT) {
             fprintf(stderr, "delete: unlink(%s): %s\n", transcode_path, strerror(errno));
             out->errors++;
-            rc = -1;
+            rc = 1;
         }
     }
     if (rc == 0 && archive_path) {
@@ -1321,7 +1323,7 @@ int library_files_remove_track(struct nocturne_db *db, const char *sha,
         } else if (errno != ENOENT) {
             fprintf(stderr, "delete: unlink(%s): %s\n", archive_path, strerror(errno));
             out->errors++;
-            rc = -1;
+            rc = 1;
         }
     }
 

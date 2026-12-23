@@ -159,9 +159,13 @@ static int ensure_cache_for(struct nocturne_db *db)
 static const char *SQL_INSERT_PLAY =
     "INSERT INTO plays (sha256, played_at, played_ms, is_skip, src, "
     "                   ts, event_kind, source_path) "
-    "VALUES (?1, "
-    "        strftime('%Y-%m-%dT%H:%M:%fZ', ?2/1000.0, 'unixepoch'), "
-    "        ?3, ?4, ?5, ?2, ?6, ?7)";
+    "SELECT ?1, "
+    "       strftime('%Y-%m-%dT%H:%M:%fZ', ?2/1000.0, 'unixepoch'), "
+    "       ?3, ?4, ?5, ?2, ?6, ?7 "
+    /* A truncated or replaced file is read again from the start: the plays
+     * it already gave must not count twice. */
+    "WHERE NOT EXISTS (SELECT 1 FROM plays WHERE ts = ?2 AND sha256 = ?1 "
+    "                  AND event_kind = ?6 AND source_path = ?7)";
 
 static const char *SQL_UPSERT_LIKE =
     "INSERT INTO likes (unit, id, liked, ts) VALUES (?, ?, ?, ?) "
@@ -327,7 +331,7 @@ static int handle_play(json_t *root, const char *src_relpath,
                 sqlite3_errmsg(db_handle(db)));
         return -1;
     }
-    stats->plays_inserted++;
+    if (sqlite3_changes(db_handle(db)) > 0) stats->plays_inserted++;
     return 0;
 }
 
@@ -384,11 +388,12 @@ static int handle_like(json_t *root, struct nocturne_db *db,
 
 /* handle_action: phone-emitted "unsync" / "delete" commands.
  *
- * Schema: {"v":1,"ts":<ms>,"unit":"track|album","id":"<sha|album_id>",
+ * Schema: {"v":1,"ts":<ms>,"unit":"track","id":"<sha>",
  *          "action":"unsync|delete"}
+ * unit "album" is refused (skipped with a message): see actions.c.
  *
- * Dispatched to actions.c (unsync_track / delete_track_everywhere /
- * unsync_album / delete_album_everywhere). Idempotent on the daemon side
+ * Dispatched to actions.c (unsync_track / delete_track_everywhere).
+ * Idempotent on the daemon side
  * (unsync uses ON CONFLICT, delete is no-op for a missing tracks row), so
  * re-ingesting the same line is safe.
  *
@@ -428,6 +433,12 @@ static int handle_action(json_t *root, struct nocturne_db *db,
     else return 1;
 
     if (event_ts_out && ts > *event_ts_out) *event_ts_out = ts;
+    if (!strcmp(unit, "album")) {
+        fprintf(stderr, "ingest: %s of a whole album (%.16s...) is not "
+                "supported; nothing was changed. Needs one action per track.\n",
+                action, id);
+        return 1;
+    }
     if (dry_run) return 0;
 
     /* LWW gate for track-unit unsync: skip if there's a newer pin event for
@@ -436,9 +447,8 @@ static int handle_action(json_t *root, struct nocturne_db *db,
      * pinned=1 and deletes the override during pin processing, then this
      * handler runs unsync_track which flips pinned=0 and re-adds the
      * override — even though the user's pin is more recent than the
-     * unsync. Track-only check; album-unit actions always apply (they're
-     * a no-op in the current daemon anyway per album_track_shas). */
-    if (!is_delete && !strcmp(unit, "track")) {
+     * unsync. */
+    if (!is_delete) {
         sqlite3_stmt *q = NULL;
         if (sqlite3_prepare_v2(db_handle(db),
                 "SELECT ts FROM pins WHERE unit='track' AND id=?",
@@ -461,15 +471,18 @@ static int handle_action(json_t *root, struct nocturne_db *db,
     }
 
     struct action_stats astats = {0};
-    int rc;
-    if (!strcmp(unit, "album")) {
-        rc = is_delete ? delete_album_everywhere(db, id, &astats)
-                       : unsync_album(db, id, &astats);
-    } else {
-        rc = is_delete ? delete_track_everywhere(db, id, &astats)
-                       : unsync_track(db, id, &astats);
-    }
+    int rc = is_delete ? delete_track_everywhere(db, id, &astats)
+                       : unsync_track(db, id, ts, &astats);
     if (rc < 0) return -1;
+    if (rc > 0) {
+        /* The files are still there, so the track is too. Take it off the
+         * phone at least, and go on: failing here would hold up every later
+         * action in the file. */
+        fprintf(stderr, "ingest: could not delete the files of %s; it is only "
+                "taken off the phone. Run `nocturned delete %.12s --yes` once "
+                "they can be removed.\n", id, id);
+        return unsync_track(db, id, ts, &astats) < 0 ? -1 : 1;
+    }
     /* No dedicated stats counter; bucket under pins_upserted for visibility
      * since phone-side write paths share that fan-in. */
     stats->pins_upserted++;
@@ -552,6 +565,8 @@ static int handle_pin(json_t *root, struct nocturne_db *db,
                 sqlite3_errmsg(db_handle(db)));
         return -1;
     }
+    /* 0 when a newer pin, unpin or unsync is already recorded. */
+    int applied = sqlite3_changes(db_handle(db)) > 0;
     stats->pins_upserted++;
 
     /* Re-pinning a track clears any prior unsync override. Without this,
@@ -560,7 +575,7 @@ static int handle_pin(json_t *root, struct nocturne_db *db,
      * even after the user explicitly pins it again — the silent
      * "I pinned it but it won't download" symptom. Track-only: album-
      * unit pins/unsyncs aren't supported by the override table anyway. */
-    if (pinned && !strcmp(unit, "track")) {
+    if (applied && pinned && !strcmp(unit, "track")) {
         sqlite3_stmt *del = NULL;
         if (sqlite3_prepare_v2(db_handle(db),
                 "DELETE FROM unsync_overrides WHERE sha256=?",
@@ -605,8 +620,8 @@ static int ingest_one_file(struct nocturne_db *db, const char *meta_dir,
      * conflict resolution), the persisted offset overshoots the new
      * file size.  lseek past EOF succeeds silently, so every subsequent
      * read returns 0 bytes and the offset is never advanced — new events
-     * are permanently invisible.  LWW semantics make a full re-play safe:
-     * older-or-equal-ts rows are discarded by the UPSERT. */
+     * are permanently invisible.  A full re-play is safe: likes and pins
+     * keep the newest ts, plays already stored are skipped. */
     {
         struct stat _st;
         if (stat(abs_path, &_st) == 0 && old_offset > (long long)_st.st_size) {
@@ -760,6 +775,12 @@ static int run_glob(struct nocturne_db *db, const char *meta_dir,
 
     int rc = 0;
     for (size_t i = 0; i < gl.gl_pathc; i++) {
+        /* Syncthing's copy of a file it had two versions of matches the glob
+         * too, and would be read as another phone: every play twice. */
+        if (strstr(gl.gl_pathv[i], ".sync-conflict-")) {
+            fprintf(stderr, "ingest: ignoring conflict copy %s\n", gl.gl_pathv[i]);
+            continue;
+        }
         stats->files_seen++;
         if (ingest_one_file(db, meta_dir, gl.gl_pathv[i], kind, stats, dry_run) != 0) {
             rc = -1;

@@ -876,6 +876,105 @@ static void test_delete_never_removes_library_tier(void)
     lib_close(&l);
 }
 
+/* A file that shrank is read again from the start. */
+static void test_replay_does_not_double_plays(void)
+{
+    char *meta = make_tmp_meta();
+    char *dbp  = make_tmp_dbpath();
+    struct nocturne_db *db = db_open(dbp, NULL, NULL);
+    insert_track(db, SHA_A);
+    char path[512], one[512], two[1024];
+    snprintf(path, sizeof(path), "%s/stats/phone-T1.jsonl", meta);
+    snprintf(one, sizeof(one), "{\"v\":1,\"ts\":1745678910100,\"kind\":\"play\","
+             "\"track\":\"%s\",\"played_ms\":1000,\"duration_ms\":1000}\n", SHA_A);
+    snprintf(two, sizeof(two), "%s{\"v\":1,\"ts\":1745678910200,\"kind\":\"play\","
+             "\"track\":\"%s\",\"played_ms\":1000,\"duration_ms\":1000}\n", one, SHA_A);
+    write_file(path, two);
+    struct ingest_stats st = {0};
+    ingest_run(db, meta, &st, 0);
+    write_file(path, one);
+    ingest_run(db, meta, &st, 0);
+    expect(st.plays_inserted == 0 && count_rows(db, "plays") == 2,
+           "replay: a truncated file does not count its plays twice");
+
+    /* Syncthing's conflict copy is not another phone. */
+    snprintf(path, sizeof(path),
+             "%s/stats/phone-T1.sync-conflict-20261223-101010-ABCDEFG.jsonl", meta);
+    write_file(path, two);
+    ingest_run(db, meta, &st, 0);
+    expect(count_rows(db, "plays") == 2, "conflict copy: ignored");
+    db_close(db); unlink(dbp); free(dbp); rm_rf(meta); free(meta);
+}
+
+static void write_event(const char *meta, const char *file, long long ts,
+                        const char *unit, const char *id, const char *what)
+{
+    char path[512], line[512];
+    snprintf(path, sizeof(path), "%s/%s", meta, file);
+    snprintf(line, sizeof(line), "{\"v\":1,\"ts\":%lld,\"unit\":\"%s\","
+             "\"id\":\"%s\",%s}\n", ts, unit, id, what);
+    append_file(path, line);
+}
+
+static void test_unsync_against_pins(void)
+{
+    char *meta = make_tmp_meta();
+    char *dbp  = make_tmp_dbpath();
+    struct nocturne_db *db = db_open(dbp, NULL, NULL);
+    insert_track(db, SHA_A);
+    const char *active = "SELECT COUNT(*) FROM unsync_overrides WHERE until IS NULL";
+    const char *pinned = "SELECT COUNT(*) FROM pins WHERE pinned=1";
+    const long long t0 = 1745678910000LL;
+    struct ingest_stats st = {0};
+
+    /* A timed rest is running when the user unsyncs for good. */
+    exec_sql(db, "INSERT INTO unsync_overrides (sha256, until, added_at) "
+                 "SELECT sha256, '2027-01-20T00:00:00Z', '2026-11-21T00:00:00Z' FROM tracks");
+    write_event(meta, "actions-phone-T1.jsonl", t0 + 200, "track", SHA_A, "\"action\":\"unsync\"");
+    ingest_run(db, meta, &st, 0);
+    expect(select_int(db, active) == 1, "unsync: ends a timed rest");
+
+    /* A pin from before the unsync arrives late. */
+    write_event(meta, "pins-phone-T2.jsonl", t0 + 100, "track", SHA_A, "\"pinned\":true");
+    ingest_run(db, meta, &st, 0);
+    expect(select_int(db, active) == 1 && select_int(db, pinned) == 0,
+           "unsync: an older pin that arrives later does not undo it");
+
+    write_event(meta, "pins-phone-T2.jsonl", t0 + 300, "track", SHA_A, "\"pinned\":true");
+    ingest_run(db, meta, &st, 0);
+    expect(select_int(db, active) == 0 && select_int(db, pinned) == 1,
+           "unsync: a newer pin does");
+    db_close(db); unlink(dbp); free(dbp); rm_rf(meta); free(meta);
+}
+
+/* Album actions, and a delete whose file cannot go, skip their own line only. */
+static void test_actions_that_cannot_be_done(void)
+{
+    char *meta = make_tmp_meta();
+    struct del_lib l; lib_open(&l);
+    lib_touch(&l, "archive/Artist/Album/01.flac/x");   /* a folder: unlink fails */
+    char sql[1024];
+    snprintf(sql, sizeof(sql),
+        "INSERT INTO tracks (sha256, path, mtime_ns, size_bytes, date_added, last_seen_at) "
+        "VALUES ('%s', '%s/archive/Artist/Album/01.flac', 0, 1, '', '')", SHA_A, l.root);
+    exec_sql(l.db, sql);
+    insert_track(l.db, SHA_B);
+    const long long t0 = 1745678910000LL;
+    write_event(meta, "actions-phone-T1.jsonl", t0, "album", "alb_1", "\"action\":\"delete\"");
+    write_event(meta, "actions-phone-T1.jsonl", t0 + 1, "track", SHA_A, "\"action\":\"delete\"");
+    write_event(meta, "actions-phone-T1.jsonl", t0 + 2, "track", SHA_B, "\"action\":\"unsync\"");
+    struct ingest_stats st = {0};
+    int rc = ingest_run(l.db, meta, &st, 0);
+    expect(rc == 0 && st.offsets_advanced == 1 && st.lines_skipped_parse_error == 2,
+           "actions: the two that cannot be done are reported, the file goes on");
+    expect(select_int(l.db, "SELECT COUNT(*) FROM tracks") == 2 &&
+           select_int(l.db, "SELECT COUNT(*) FROM track_blacklist") == 0,
+           "actions: nothing deleted or blacklisted while the file is there");
+    expect(select_int(l.db, "SELECT COUNT(*) FROM unsync_overrides") == 2,
+           "actions: the undeletable track leaves the phone; the last line ran");
+    lib_close(&l); rm_rf(meta); free(meta);
+}
+
 int main(int argc, char **argv)
 {
     (void) argc; (void) argv;
@@ -907,6 +1006,9 @@ int main(int argc, char **argv)
     test_delete_keeps_folder_with_unknown_file();
     test_delete_keeps_cover_for_resident_siblings();
     test_delete_never_removes_library_tier();
+    test_replay_does_not_double_plays();
+    test_unsync_against_pins();
+    test_actions_that_cannot_be_done();
 
     return test_finish(__FILE__);
 }

@@ -37,7 +37,8 @@ It does NOT cover:
 - Syncthing folder configuration — see `docs/install.md`.
 - `actions-phone-*.jsonl` and the `downloads-*.jsonl` streams, which are not
   specified yet. Their source of truth is the code that reads them
-  (`src/nocturned/`).
+  (`src/nocturned/`). Actions are per track: `"unit":"album"` is refused,
+  because the daemon cannot resolve the phone's album key.
 
 The desktop ingester (`build/nocturned ingest`, `src/nocturned/ingest.{h,c}`)
 is the canonical reader for these streams. Source of truth for ambiguities

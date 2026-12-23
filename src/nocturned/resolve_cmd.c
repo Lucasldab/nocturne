@@ -37,16 +37,18 @@ static int write_manifest_to_db(struct nocturne_db *db, const struct manifest *m
     if (sqlite3_exec(raw, "BEGIN IMMEDIATE", NULL, NULL, &err) != SQLITE_OK) {
         sqlite3_free(err); return -1;
     }
-    sqlite3_exec(raw, "DELETE FROM manifest_current", NULL, NULL, NULL);
+    /* All or nothing: a manifest with rows missing would make rotate remove
+     * those tracks from the phone. */
+    int ok = sqlite3_exec(raw, "DELETE FROM manifest_current", NULL, NULL, NULL) == SQLITE_OK;
 
     /* The resolver already left out unsynced, rested and blacklisted
      * tracks; persist the manifest as is so used_bytes matches the rows. */
     sqlite3_stmt *ins = NULL;
-    sqlite3_prepare_v2(raw,
+    ok = ok && sqlite3_prepare_v2(raw,
         "INSERT INTO manifest_current (sha256, buckets_csv, size_bytes) "
         "VALUES (?, ?, ?)",
-        -1, &ins, NULL);
-    for (size_t i = 0; i < m->resident_n; i++) {
+        -1, &ins, NULL) == SQLITE_OK;
+    for (size_t i = 0; ok && i < m->resident_n; i++) {
         const struct manifest_track *t = &m->resident[i];
         char buckets_csv[512] = {0};
         size_t cur = 0;
@@ -59,43 +61,41 @@ static int write_manifest_to_db(struct nocturne_db *db, const struct manifest *m
         sqlite3_bind_text(ins, 1, t->sha256, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(ins, 2, buckets_csv, -1, SQLITE_TRANSIENT);
         sqlite3_bind_int64(ins, 3, t->size_bytes);
-        sqlite3_step(ins);
+        ok = sqlite3_step(ins) == SQLITE_DONE;
         sqlite3_reset(ins);
     }
     sqlite3_finalize(ins);
 
-    sqlite3_stmt *meta = NULL;
-    sqlite3_prepare_v2(raw,
+    char used[32], cap[32], effective[32];
+    snprintf(used, sizeof(used), "%lld", m->used_bytes);
+    snprintf(cap, sizeof(cap), "%lld", m->cap_bytes);
+    snprintf(effective, sizeof(effective), "%lld", m->cap_effective_bytes);
+    const char *const meta[][2] = {
+        { "used_bytes", used },
+        { "cap_bytes", cap },                   /* the publisher puts it in manifest.json */
+        { "cap_effective_bytes", effective },   /* post-headroom budget the resolver used */
+        { "cold_start", m->cold_start ? "1" : "0" },
+        { "generated_at", m->generated_at_iso ? m->generated_at_iso : "" },
+    };
+    sqlite3_stmt *ms = NULL;
+    ok = ok && sqlite3_prepare_v2(raw,
         "INSERT INTO manifest_meta (key, value) VALUES (?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        -1, &meta, NULL);
+        -1, &ms, NULL) == SQLITE_OK;
+    for (size_t i = 0; ok && i < sizeof(meta) / sizeof(meta[0]); i++) {
+        sqlite3_bind_text(ms, 1, meta[i][0], -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(ms, 2, meta[i][1], -1, SQLITE_TRANSIENT);
+        ok = sqlite3_step(ms) == SQLITE_DONE;
+        sqlite3_reset(ms);
+    }
+    sqlite3_finalize(ms);
 
-    char buf[64];
-    snprintf(buf, sizeof(buf), "%lld", m->used_bytes);
-    sqlite3_bind_text(meta, 1, "used_bytes", -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(meta, 2, buf, -1, SQLITE_TRANSIENT);
-    sqlite3_step(meta); sqlite3_reset(meta);
-    /* cap_bytes — required by publisher so manifest.json carries it. */
-    snprintf(buf, sizeof(buf), "%lld", m->cap_bytes);
-    sqlite3_bind_text(meta, 1, "cap_bytes", -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(meta, 2, buf, -1, SQLITE_TRANSIENT);
-    sqlite3_step(meta); sqlite3_reset(meta);
-    /* cap_effective_bytes — the post-headroom budget actually used by the resolver. */
-    snprintf(buf, sizeof(buf), "%lld", m->cap_effective_bytes);
-    sqlite3_bind_text(meta, 1, "cap_effective_bytes", -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(meta, 2, buf, -1, SQLITE_TRANSIENT);
-    sqlite3_step(meta); sqlite3_reset(meta);
-    sqlite3_bind_text(meta, 1, "cold_start", -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(meta, 2, m->cold_start ? "1" : "0", -1, SQLITE_TRANSIENT);
-    sqlite3_step(meta); sqlite3_reset(meta);
-    sqlite3_bind_text(meta, 1, "generated_at", -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(meta, 2, m->generated_at_iso ? m->generated_at_iso : "",
-                      -1, SQLITE_TRANSIENT);
-    sqlite3_step(meta); sqlite3_reset(meta);
-    sqlite3_finalize(meta);
-
-    if (sqlite3_exec(raw, "COMMIT", NULL, NULL, &err) != SQLITE_OK) {
-        sqlite3_free(err); return -1;
+    if (!ok) fprintf(stderr, "nocturned resolve: writing the manifest failed: %s\n",
+                     sqlite3_errmsg(raw));
+    if (!ok || sqlite3_exec(raw, "COMMIT", NULL, NULL, &err) != SQLITE_OK) {
+        sqlite3_free(err);
+        sqlite3_exec(raw, "ROLLBACK", NULL, NULL, NULL);
+        return -1;
     }
     return 0;
 }

@@ -14,6 +14,13 @@ struct nocturne_lock;
  * On other errors: returns NULL with errno set; *busy_pid is left untouched. */
 struct nocturne_lock *lock_acquire(const char *path, int *busy_pid);
 
+/* lock_acquire, then keep the lock for this process: until lock_release of
+ * the returned handle, further lock_acquire calls for the same path succeed
+ * at once. For a command made of steps that each take the lock themselves.
+ * Retries a busy lock for up to `wait_ms`. */
+struct nocturne_lock *lock_acquire_for_process(const char *path, int wait_ms,
+                                               int *busy_pid);
+
 /* Releases the flock and unlinks the file. Safe to call with NULL. */
 void lock_release(struct nocturne_lock *l);
 

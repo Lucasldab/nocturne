@@ -28,6 +28,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -327,6 +329,61 @@ int main(int argc, char **argv)
         expect(rc != 0,
                "publish_run with empty manifest_current returns non-zero");
         db_close(db);
+        rm_rf(dir); free(dir);
+    }
+
+    /* A file name that is not UTF-8 costs that track, not the catalog. */
+    {
+        char *dir = make_tmpdir("utf8");
+        char dbp[1024], out[1024], cat[1100];
+        snprintf(dbp, sizeof(dbp), "%s/db", dir);
+        snprintf(out, sizeof(out), "%s/meta", dir);
+        snprintf(cat, sizeof(cat), "%s/catalog.json", out);
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        sqlite3_exec(db_handle(db),
+            "INSERT INTO tracks (sha256, path, mtime_ns, size_bytes, title, date_added, last_seen_at) "
+            "VALUES ('aa', '/lib/ok.flac', 0, 1, 'caf' || CAST(x'e9' AS TEXT), '', ''), "
+            "       ('bb', '/lib/caf' || CAST(x'e9' AS TEXT) || '.flac', 0, 1, 'b', '', '');"
+            "INSERT INTO manifest_current VALUES ('aa', 'loved', 1);", NULL, NULL, NULL);
+        expect(publish_run(db, out) == 0, "utf8: publish succeeds");
+        json_error_t je;
+        json_t *root = json_load_file(cat, 0, &je);
+        json_t *tracks = json_object_get(root, "tracks");
+        json_t *t = json_array_get(tracks, 0);
+        expect(json_array_size(tracks) == 1 && json_object_get(t, "path") &&
+               json_is_null(json_object_get(t, "title")),
+               "utf8: every published track has a path, and a title key");
+        json_decref(root);
+
+        /* A read that fails must not publish an empty or shorter list. */
+        sqlite3_exec(db_handle(db), "ALTER TABLE manifest_current RENAME TO x", NULL, NULL, NULL);
+        expect(publish_run(db, out) == -1, "db error: publish fails");
+        db_close(db);
+        rm_rf(dir); free(dir);
+    }
+
+    /* A write that fails inside stdio's buffer must fail the commit. */
+    {
+        char *dir = make_tmpdir("full");
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/x.json", dir);
+        atomic_write_file(path, "old", 3);
+        struct rlimit old, lim;
+        getrlimit(RLIMIT_FSIZE, &old);
+        lim = old;
+        lim.rlim_cur = 1000;
+        signal(SIGXFSZ, SIG_IGN);
+        struct atomic_writer *w = atomic_writer_open(path);
+        setrlimit(RLIMIT_FSIZE, &lim);
+        for (int i = 0; i < 2000; i++) fputc('n', atomic_writer_file(w));
+        int rc = atomic_writer_commit(w);
+        setrlimit(RLIMIT_FSIZE, &old);
+        size_t len = 0;
+        char *c = read_file(path, &len);
+        expect(rc == -1 && len == 3 && c && !strcmp(c, "old"),
+               "atomic_writer_commit: a failed write keeps the old file");
+        expect(!has_tmp_artifact(dir), "atomic_writer_commit: and leaves no temp file");
+        free(c);
         rm_rf(dir); free(dir);
     }
 

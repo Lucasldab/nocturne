@@ -131,6 +131,66 @@ int main(int argc, char **argv)
     expect(l3 != NULL, "lock_acquire succeeds after child released");
     lock_release(l3);
 
+    /* 5. Never two holders, although release unlinks the file. Each process
+     *    marks its turn with an O_EXCL file; seeing another's is a failure. */
+    char mark[1100];
+    snprintf(mark, sizeof(mark), "%s/mark", tmp);
+    enum { PROCS = 4 };
+    pid_t kids[PROCS];
+    for (int k = 0; k < PROCS; k++) {
+        kids[k] = fork();
+        if (kids[k] != 0) continue;
+        int clashes = 0;
+        for (int i = 0; i < 20000; i++) {
+            struct nocturne_lock *x = lock_acquire(path, NULL);
+            if (!x) continue;
+            int m = open(mark, O_CREAT | O_EXCL | O_WRONLY, 0600);
+            if (m < 0) clashes++;
+            else { close(m); unlink(mark); }
+            lock_release(x);
+        }
+        _exit(clashes ? 1 : 0);
+    }
+    int clean = 1;
+    for (int k = 0; k < PROCS; k++) {
+        int ws = 0;
+        waitpid(kids[k], &ws, 0);
+        if (!WIFEXITED(ws) || WEXITSTATUS(ws) != 0) clean = 0;
+    }
+    expect(clean, "two processes never hold the lock at once");
+
+    /* 6. Held for the process: its own steps get in, others do not. */
+    struct nocturne_lock *whole = lock_acquire_for_process(path, 0, &busy);
+    struct nocturne_lock *step = lock_acquire(path, &busy);
+    expect(whole && step, "a step inside the process gets the lock");
+    lock_release(step);
+    pid_t other = fork();
+    if (other == 0) {
+        execl("/usr/bin/flock", "flock", "-n", path, "true", (char *) NULL);
+        _exit(127);
+    }
+    int ws = 0;
+    waitpid(other, &ws, 0);
+    expect(WIFEXITED(ws) && WEXITSTATUS(ws) == 1, "after the step it is still held");
+    lock_release(whole);
+    expect(!file_exists(path), "released with the outer handle");
+
+    /* 7. Waits for a holder that lets go in time. */
+    pid_t holder = fork();
+    if (holder == 0) {
+        struct nocturne_lock *h = lock_acquire(path, NULL);
+        usleep(400 * 1000);
+        lock_release(h);
+        _exit(0);
+    }
+    usleep(100 * 1000);
+    whole = lock_acquire_for_process(path, 50, &busy);
+    expect(whole == NULL && errno == EWOULDBLOCK, "gives up after wait_ms");
+    whole = lock_acquire_for_process(path, 5000, &busy);
+    expect(whole != NULL, "waits for the holder to finish");
+    lock_release(whole);
+    waitpid(holder, &ws, 0);
+
     rm_rf(tmp);
     free(tmp);
     return test_finish(__FILE__);

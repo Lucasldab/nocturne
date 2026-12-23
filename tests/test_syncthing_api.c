@@ -174,6 +174,13 @@ int main(int argc, char **argv)
 {
     (void) argc; (void) argv;
 
+    /* A proxy in the environment must not see these requests: they carry the
+     * API key. Nothing listens there, so a request through it fails. */
+    setenv("http_proxy", "http://127.0.0.1:1", 1);
+    setenv("all_proxy", "http://127.0.0.1:1", 1);
+    unsetenv("no_proxy");
+    unsetenv("NO_PROXY");
+
     syncthing_api_init();
 
     /* --- Test 1: missing config dir --- */

@@ -75,6 +75,13 @@ static json_t *as_json_array(const char *s)
     return out;
 }
 
+/* NULL and text that is not UTF-8 → null json, so the key is always there. */
+static json_t *text_or_null(const char *s)
+{
+    json_t *j = s ? json_string(s) : NULL;
+    return j ? j : json_null();
+}
+
 /* "5/12" → 5; "5" → 5; NULL/non-numeric → null json. */
 static json_t *as_json_track_int(const char *s)
 {
@@ -157,7 +164,8 @@ int catalog_emit_at(struct nocturne_db *db, FILE *f, const char *generated_at)
         return -1;
     }
 
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int src;
+    while ((src = sqlite3_step(st)) == SQLITE_ROW) {
         const char *sha    = (const char *) sqlite3_column_text(st, 0);
         const char *path   = (const char *) sqlite3_column_text(st, 1);
         long long mtime    = sqlite3_column_int64(st, 2);
@@ -187,13 +195,22 @@ int catalog_emit_at(struct nocturne_db *db, FILE *f, const char *generated_at)
         const char *emit_fmt = trans_path ? trans_fmt : fmt;
 
         char *rel = make_relative(emit_path, library_root);
+        json_t *jpath = json_string(rel ? rel : "");
+        if (!jpath) {
+            /* JSON is UTF-8 only. Leaving `path` out makes the phone reject
+             * the whole catalog, so leave this one track out instead. */
+            fprintf(stderr, "catalog: %.12s has a file name that is not UTF-8 "
+                    "(%s); left out\n", sha ? sha : "?", rel);
+            free(rel);
+            continue;
+        }
 
         json_t *t = json_object();
         json_object_set_new(t, "id", json_string(sha ? sha : ""));
-        json_object_set_new(t, "path", json_string(rel ? rel : ""));
-        json_object_set_new(t, "title", title ? json_string(title) : json_null());
+        json_object_set_new(t, "path", jpath);
+        json_object_set_new(t, "title", text_or_null(title));
         json_object_set_new(t, "artist", as_json_array(artist));
-        json_object_set_new(t, "album", album ? json_string(album) : json_null());
+        json_object_set_new(t, "album", text_or_null(album));
         json_object_set_new(t, "album_artist", as_json_array(aa));
         json_object_set_new(t, "track", as_json_track_int(tn));
         json_object_set_new(t, "disc", as_json_track_int(dn));
@@ -219,6 +236,13 @@ int catalog_emit_at(struct nocturne_db *db, FILE *f, const char *generated_at)
     sqlite3_finalize(st);
 
     json_object_set_new(root, "tracks", tracks);
+    if (src != SQLITE_DONE) {
+        fprintf(stderr, "catalog: reading tracks failed: %s\n", sqlite3_errmsg(raw));
+        json_decref(genres);
+        json_decref(root);
+        free(library_root);
+        return -1;
+    }
 
     int rc = json_dumpf(root, f, JSON_INDENT(2) | JSON_SORT_KEYS);
 

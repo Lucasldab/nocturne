@@ -27,12 +27,16 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 struct nocturne_lock {
     int fd;
     char *path;
 };
+
+/* Held for the whole process by lock_acquire_for_process; NULL otherwise. */
+static struct nocturne_lock *g_process_lock = NULL;
 
 /* Read up to 31 bytes of ASCII pid from `fd`, parse to int. Returns 0 on
  * any error or if the file is empty / non-numeric. */
@@ -67,15 +71,33 @@ struct nocturne_lock *lock_acquire(const char *path, int *busy_pid)
 
     if (ensure_parent_dir(path) != 0) return NULL;
 
-    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (fd < 0) return NULL;
+    if (g_process_lock && !strcmp(g_process_lock->path, path)) {
+        /* This process already holds it; the handle owns nothing. */
+        struct nocturne_lock *inner = calloc(1, sizeof(*inner));
+        if (inner) inner->fd = -1;
+        return inner;
+    }
 
-    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
-        int saved = errno;
-        if (busy_pid) *busy_pid = read_pid_best_effort(fd);
+    int fd;
+    for (;;) {
+        fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (fd < 0) return NULL;
+
+        if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+            int saved = errno;
+            if (busy_pid) *busy_pid = read_pid_best_effort(fd);
+            close(fd);
+            errno = saved;
+            return NULL;
+        }
+
+        /* lock_release unlinks the file. If that happened between our open
+         * and flock, we locked a file nobody else can open any more, and the
+         * next process would lock a new one: two writers. Start over. */
+        struct stat held, named;
+        if (fstat(fd, &held) == 0 && stat(path, &named) == 0 &&
+            held.st_dev == named.st_dev && held.st_ino == named.st_ino) break;
         close(fd);
-        errno = saved;
-        return NULL;
     }
 
     /* We hold the lock — write our pid. ftruncate first so a previous
@@ -112,9 +134,27 @@ struct nocturne_lock *lock_acquire(const char *path, int *busy_pid)
     return l;
 }
 
+struct nocturne_lock *lock_acquire_for_process(const char *path, int wait_ms,
+                                               int *busy_pid)
+{
+    const int step_ms = 100;
+    for (;;) {
+        struct nocturne_lock *l = lock_acquire(path, busy_pid);
+        if (l) {
+            if (l->path) g_process_lock = l;
+            return l;
+        }
+        if (errno != EWOULDBLOCK || wait_ms <= 0) return NULL;
+        struct timespec ts = { .tv_nsec = step_ms * 1000000L };
+        nanosleep(&ts, NULL);
+        wait_ms -= step_ms;
+    }
+}
+
 void lock_release(struct nocturne_lock *l)
 {
     if (!l) return;
+    if (l == g_process_lock) g_process_lock = NULL;
     if (l->path) {
         unlink(l->path);    /* best-effort */
         free(l->path);

@@ -53,16 +53,19 @@ static long long meta_long(struct sqlite3 *raw, const char *key, long long fallb
 }
 
 /* Build the manifest JSON tree from manifest_current + manifest_meta.
- * Returns NULL if manifest_current is empty (caller surfaces error). */
-static json_t *load_manifest_tree(struct sqlite3 *raw)
+ * Returns NULL if manifest_current is empty (caller surfaces error), or on a
+ * DB error with *failed set. */
+static json_t *load_manifest_tree(struct sqlite3 *raw, int *failed)
 {
+    *failed = 0;
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(raw,
             "SELECT sha256, buckets_csv FROM manifest_current ORDER BY sha256 ASC",
-            -1, &st, NULL) != SQLITE_OK) return NULL;
+            -1, &st, NULL) != SQLITE_OK) { *failed = 1; return NULL; }
     json_t *resident = json_array();
     int n = 0;
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         const char *sha = (const char *) sqlite3_column_text(st, 0);
         const char *csv = (const char *) sqlite3_column_text(st, 1);
         if (!sha) continue;
@@ -83,6 +86,14 @@ static json_t *load_manifest_tree(struct sqlite3 *raw)
         n++;
     }
     sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) {
+        /* Publishing what was read would make the phone drop the rest. */
+        fprintf(stderr, "nocturned publish: reading the manifest failed: %s\n",
+                sqlite3_errmsg(raw));
+        json_decref(resident);
+        *failed = 1;
+        return NULL;
+    }
     if (n == 0) {
         json_decref(resident);
         return NULL;
@@ -180,11 +191,12 @@ int publish_run(struct nocturne_db *db, const char *out_dir)
     /* manifest first: if it's empty we exit early without writing the
      * catalog (we'd rather have neither than the catalog drift ahead of
      * a stale or absent manifest on the consumer). */
-    json_t *manifest = load_manifest_tree(db_handle(db));
+    int failed;
+    json_t *manifest = load_manifest_tree(db_handle(db), &failed);
     if (!manifest) {
-        fprintf(stderr,
+        if (!failed) fprintf(stderr,
             "nocturned publish: no manifest in DB — run `nocturned resolve` first\n");
-        errno = EINVAL;
+        errno = failed ? EIO : EINVAL;
         return -1;
     }
 

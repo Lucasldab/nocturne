@@ -53,7 +53,11 @@ int publish_cmd_main(struct cli_args *args)
     if (!db) { lock_release(lock); return 3; }
 
     struct nocturne_config cfg;
-    config_load(args->config_path ? args->config_path : paths_config_file(), &cfg);
+    if (config_load(args->config_path ? args->config_path : paths_config_file(), &cfg) != 0) {
+        /* Half-read settings could publish into the wrong folder. */
+        config_free(&cfg); db_close(db); lock_release(lock);
+        return 3;
+    }
 
     const char *out_dir = NULL;
     char default_buf[1024];

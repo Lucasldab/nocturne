@@ -107,7 +107,12 @@ int atomic_write_file(const char *path, const void *bytes, size_t len)
         errno = e;
         return -1;
     }
-    close(fd);
+    if (close(fd) != 0) {
+        int e = errno;
+        unlink(tmp); free(tmp);
+        errno = e;
+        return -1;
+    }
 
     if (rename(tmp, path) != 0) {
         int e = errno;
@@ -155,15 +160,21 @@ int atomic_writer_commit(struct atomic_writer *w)
 {
     if (!w) { errno = EINVAL; return -1; }
     int rc = 0;
+    int err = 0;
     if (w->fp) {
-        fflush(w->fp);
-        if (fsync(fileno(w->fp)) != 0) rc = -1;
-        fclose(w->fp);
+        /* A write that failed earlier (disk full) may have been reported to
+         * nobody: a flush of the rest can still succeed, so ask. */
+        errno = 0;
+        if (ferror(w->fp)) rc = -1;
+        if (fflush(w->fp) != 0) rc = -1;
+        if (rc == 0 && fsync(fileno(w->fp)) != 0) rc = -1;
+        err = errno;
+        if (fclose(w->fp) != 0 && rc == 0) { rc = -1; err = errno; }
         w->fp = NULL;
         w->fd = -1;
     }
     if (rc != 0) {
-        int e = errno;
+        int e = err ? err : EIO;
         unlink(w->tmp_path);
         free(w->final_path); free(w->tmp_path); free(w);
         errno = e;

@@ -289,6 +289,7 @@ int syncthing_rescan(const char *folder_id)
     hdrs = curl_slist_append(hdrs, hdr);
 
     curl_easy_setopt(easy, CURLOPT_URL, url);
+    curl_easy_setopt(easy, CURLOPT_PROXY, "");  /* never via $http_proxy: loopback, and the key is a header */
     curl_easy_setopt(easy, CURLOPT_HTTPHEADER, hdrs);
     curl_easy_setopt(easy, CURLOPT_POST, 1L);
     curl_easy_setopt(easy, CURLOPT_POSTFIELDS, "");
@@ -347,6 +348,7 @@ int syncthing_put_folder_config(const char *folder_id,
     hdrs = curl_slist_append(hdrs, "Content-Type: application/json");
 
     curl_easy_setopt(easy, CURLOPT_URL, url);
+    curl_easy_setopt(easy, CURLOPT_PROXY, "");  /* never via $http_proxy: loopback, and the key is a header */
     curl_easy_setopt(easy, CURLOPT_HTTPHEADER, hdrs);
     curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, "PUT");
     curl_easy_setopt(easy, CURLOPT_POSTFIELDS, json_body);
@@ -428,6 +430,7 @@ int syncthing_get_options(char *out, size_t out_cap, size_t *out_len_out)
     hdrs = curl_slist_append(hdrs, hdr);
 
     curl_easy_setopt(easy, CURLOPT_URL, url);
+    curl_easy_setopt(easy, CURLOPT_PROXY, "");  /* never via $http_proxy: loopback, and the key is a header */
     curl_easy_setopt(easy, CURLOPT_HTTPHEADER, hdrs);
     curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
     curl_easy_setopt(easy, CURLOPT_TIMEOUT, 5L);

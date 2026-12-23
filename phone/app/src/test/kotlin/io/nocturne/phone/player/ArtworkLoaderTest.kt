@@ -48,6 +48,18 @@ class ArtworkLoaderTest {
         bmp.recycle()
     }
 
+    /**
+     * PlaybackService publishes the scaled art with replaceMediaItem, which
+     * fires onMediaMetadataChanged with those same bytes. Unless a second pass
+     * returns them unchanged, it publishes again, forever: on 2026-12-23 that
+     * flooded the Bluetooth process with queue updates until it froze.
+     */
+    @Test fun scalingItsOwnOutputChangesNothing() {
+        val once = ArtworkLoader.scaleTo300(synthesiseJpeg(1024, 1024)) ?: error("expected output")
+        val twice = ArtworkLoader.scaleTo300(once) ?: error("expected output")
+        check(twice === once) { "scaled art was re-encoded: ${once.size} -> ${twice.size} bytes" }
+    }
+
     @Test fun returnsNullForInvalidBytes() {
         // On real Android, BitmapFactory.decodeByteArray returns null for non-image bytes.
         // Robolectric's ShadowBitmapFactory may not faithfully simulate this for all

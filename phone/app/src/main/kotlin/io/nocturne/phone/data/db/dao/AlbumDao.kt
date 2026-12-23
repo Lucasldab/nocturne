@@ -14,6 +14,13 @@ interface AlbumDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(albums: List<AlbumEntity>)
 
+    /** Match hasResident to the tracks actually on the phone. */
+    @Query(
+        "UPDATE albums SET hasResident = EXISTS(" +
+            "SELECT 1 FROM tracks WHERE tracks.albumId = albums.id AND tracks.isResident = 1)",
+    )
+    suspend fun refreshResident()
+
     @Query("DELETE FROM albums")
     suspend fun deleteAll()
 

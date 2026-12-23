@@ -60,6 +60,7 @@ fun SearchOverlay(
     onUnsync: (io.nocturne.phone.data.db.entity.TrackEntity) -> Unit = {},
     onDelete: (io.nocturne.phone.data.db.entity.TrackEntity) -> Unit = {},
 ) {
+    androidx.activity.compose.BackHandler { onDismiss() }
     val vm: SearchViewModel = viewModel(factory = SearchVMFactory(container))
     val query by vm.query.collectAsStateWithLifecycle()
     val state by vm.results.collectAsStateWithLifecycle()

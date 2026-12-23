@@ -1,5 +1,9 @@
 package io.nocturne.phone.data.prefs
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import android.content.Context
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -33,7 +37,7 @@ private val TRACK_SORT_MODE = stringPreferencesKey("track_sort_mode")
  *  - `device_id`: 8-char lowercase-hex token from 4 SecureRandom
  *    bytes — used to name JSONL files per docs/jsonl-spec.md §3.
  *  - `last_stats_sync_at_ms`: epoch-ms timestamp of the last
- *    successful JSONL append; surfaces in SettingsScreen.
+ *    successful JSONL append; surfaces in SyncScreen.
  */
 class SyncPrefs(private val ctx: Context) {
     val metaTreeUri: Flow<String?> =
@@ -83,7 +87,14 @@ class SyncPrefs(private val ctx: Context) {
      *   likes-phone-<deviceid>.jsonl
      *   pins-phone-<deviceid>.jsonl
      */
-    suspend fun deviceId(): String {
+    suspend fun deviceId(): String = withContext(Dispatchers.IO) {
+        deviceIdMutex.withLock { loadDeviceId() }
+    }
+
+    // Two first callers must not mint two ids.
+    private val deviceIdMutex = Mutex()
+
+    private suspend fun loadDeviceId(): String {
         // Level 1 — DataStore.
         val cached = ctx.syncDataStore.data.first()[DEVICE_ID]
         if (cached != null) return cached
@@ -132,7 +143,7 @@ class SyncPrefs(private val ctx: Context) {
 
     /**
      * Epoch-ms timestamp of the last successful JSONL
-     * append. Updated by JsonlFileWriter on every fsync. Read by SettingsScreen
+     * append. Updated by JsonlFileWriter on every fsync. Read by SyncScreen
      * to render "Last event logged: <relative time>".
      */
     val lastStatsSyncAt: Flow<Long?> =

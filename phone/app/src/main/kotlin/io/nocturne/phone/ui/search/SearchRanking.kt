@@ -21,9 +21,10 @@ import io.nocturne.phone.data.db.entity.TrackEntity
 fun rankSearchResults(rawInput: String, rows: List<TrackEntity>): List<TrackEntity> {
     val q = normalizeSearchInput(rawInput) ?: return rows
     fun tier(t: TrackEntity): Int {
-        val title = accentFold(t.title)
-        val artists = (t.artist + t.albumArtist).map(::accentFold)
-        val album = accentFold(t.album)
+        // Same cleaning as the query, or "blink-182" never equals "blink 182".
+        val title = normalizeSearchInput(t.title).orEmpty()
+        val artists = (t.artist + t.albumArtist).map { normalizeSearchInput(it).orEmpty() }
+        val album = normalizeSearchInput(t.album).orEmpty()
         return when {
             title == q || artists.any { it == q } -> 0
             title.startsWith(q) || artists.any { it.startsWith(q) } -> 1

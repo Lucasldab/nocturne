@@ -53,4 +53,15 @@ class PinDaoTest {
         val rows = withTimeout(5_000) { db.pinDao().unsynced().first() }
         check(rows.size == 1 && rows.first().id == "a")
     }
+
+    @Test
+    fun aPinChangedWhileBeingWrittenStaysUnsynced() = runBlocking {
+        val dao = db.pinDao()
+        dao.upsert(PinEntity(id = "a", unit = "track", pinnedAt = 1000L, synced = false))
+        dao.setPinned("a", pinned = false, ts = 2000L)
+        dao.markSynced("a", 1000L)
+        check(dao.unsyncedList().map { it.pinned } == listOf(false))
+        dao.markSynced("a", 2000L)
+        check(dao.unsyncedList().isEmpty())
+    }
 }

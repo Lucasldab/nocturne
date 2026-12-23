@@ -48,6 +48,19 @@ object QueueOps {
         return if (out.size == itemCount) out else listOrder
     }
 
+    /**
+     * Shuffle order fix for a play-next insert that landed at the end of the
+     * list: every item after [current] is play-next. Returns [order] with those
+     * items right after [current], in list order, or null if nothing changes.
+     */
+    fun playNextTailOrder(order: List<Int>, current: Int, isPlayNext: (Int) -> Boolean): List<Int>? {
+        val tail = (current + 1 until order.size).toList()
+        if (current !in order || tail.isEmpty() || !tail.all(isPlayNext)) return null
+        val rest = order.filter { it <= current }
+        val at = rest.indexOf(current) + 1
+        return (rest.subList(0, at) + tail + rest.subList(at, rest.size)).takeIf { it != order }
+    }
+
     /** History (already played), current, and upcoming split of [order]. */
     data class Split(val history: List<Int>, val current: Int?, val upcoming: List<Int>)
 

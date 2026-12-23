@@ -91,6 +91,21 @@ class QueueShuffleOrder private constructor(
         return QueueShuffleOrder(out, random)
     }
 
+    /**
+     * New queue started at [startIndex]: that song goes first. Otherwise
+     * everything shuffled ahead of it counts as played and is skipped.
+     */
+    override fun cloneAndSet(insertionCount: Int, startIndex: Int): ShuffleOrder {
+        val order = IntArray(insertionCount) { it }
+        order.shuffle(random)
+        val at = order.indexOf(startIndex)
+        if (at > 0) {
+            order[at] = order[0]
+            order[0] = startIndex
+        }
+        return QueueShuffleOrder(order, random)
+    }
+
     override fun cloneAndClear(): ShuffleOrder = QueueShuffleOrder(IntArray(0), random)
 
     /** Play order snapshot, for tests. */

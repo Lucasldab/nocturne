@@ -45,12 +45,9 @@ class FtsQueryBuilderTest {
         assertNull(buildFtsQuery("***"))
     }
 
-    @Test fun allKeywordsReturnsNull() {
-        assertNull(buildFtsQuery("AND OR NEAR"))
-    }
-
-    @Test fun mixedCaseKeywordStripped() {
-        assertEquals("foo bar*", buildFtsQuery("foo and bar"))
+    @Test fun operatorWordsAreSearchedAsWords() {
+        assertEquals("not*", buildFtsQuery("Not"))
+        assertEquals("foo and bar*", buildFtsQuery("foo AND bar"))
     }
 
     @Test fun stripsParens() {

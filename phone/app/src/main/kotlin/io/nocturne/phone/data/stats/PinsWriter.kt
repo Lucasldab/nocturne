@@ -5,6 +5,8 @@ import io.nocturne.phone.data.db.dao.PinDao
 import io.nocturne.phone.data.db.entity.PinEntity
 import io.nocturne.phone.data.prefs.SyncPrefs
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Drains the `pins` table to JSONL.
@@ -23,7 +25,12 @@ class PinsWriter(
     private val syncPrefs: SyncPrefs,
     private val fileWriter: JsonlFileWriter,
 ) {
-    suspend fun drain(): Int {
+    // Drains can overlap (service start and a tap); each row goes out once.
+    private val mutex = Mutex()
+
+    suspend fun drain(): Int = mutex.withLock { drainPending() }
+
+    private suspend fun drainPending(): Int {
         val treeUriStr = syncPrefs.metaTreeUri.first() ?: return 0
         val treeUri = treeUriStr.toUri()
         val deviceId = syncPrefs.deviceId()
@@ -44,7 +51,7 @@ class PinsWriter(
                 serializer = PinEvent.serializer(),
             )
             if (ok) {
-                pinDao.markSynced(pin.id)
+                pinDao.markSynced(pin.id, pin.pinnedAt)
                 emitted++
             }
         }

@@ -25,8 +25,9 @@ interface LikeDao {
     @Query("SELECT * FROM likes WHERE synced = 0 ORDER BY likedAt ASC")
     suspend fun unsyncedList(): List<LikeEntity>
 
-    @Query("UPDATE likes SET synced = 1 WHERE id = :id AND unit = :unit")
-    suspend fun markSynced(id: String, unit: String)
+    /** [ts] is the likedAt that was written: a change made since stays unsynced. */
+    @Query("UPDATE likes SET synced = 1 WHERE id = :id AND unit = :unit AND likedAt = :ts")
+    suspend fun markSynced(id: String, unit: String, ts: Long)
 
     @Query("SELECT COUNT(*) FROM likes")
     suspend fun count(): Int

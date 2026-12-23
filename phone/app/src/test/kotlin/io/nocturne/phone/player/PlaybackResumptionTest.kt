@@ -88,6 +88,23 @@ class PlaybackResumptionTest {
     }
 
     @Test
+    fun startsAtTheBeginningWhenTheSavedSongIsGone() = runTest {
+        val resident = knownAccentFixture().take(2)
+        val gone = synthCatalog(2)[1]
+        db.trackDao().insertAll(resident + gone)
+        val saved = SavedQueue(
+            mediaIds = listOf(resident[0].id, gone.id, resident[1].id),
+            currentIndex = 1,
+            currentPositionMs = 220_000L,
+        )
+
+        val r = PlaybackResumption.restore(saved, db.trackDao())
+
+        assertEquals(1, r.items.startIndex)
+        assertEquals(0L, r.items.startPositionMs)
+    }
+
+    @Test
     fun restoreWithoutSavedOrderLeavesOrderUnset() = runTest {
         val tracks = knownAccentFixture()
         db.trackDao().insertAll(tracks)

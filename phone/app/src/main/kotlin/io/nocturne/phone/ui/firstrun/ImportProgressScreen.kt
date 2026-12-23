@@ -29,6 +29,7 @@ import io.nocturne.phone.ui.theme.NocturneTheme
 fun ImportProgressScreen(
     state: ImportState,
     onRetry: () -> Unit,
+    onPickAnother: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -83,6 +84,10 @@ fun ImportProgressScreen(
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = onRetry) {
                     Text("RETRY", style = MaterialTheme.typography.labelLarge)
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onPickAnother) {
+                    Text("PICK ANOTHER FOLDER", style = MaterialTheme.typography.labelLarge)
                 }
             }
             is ImportState.Succeeded -> {

@@ -94,12 +94,14 @@ class SystemViewModel(private val container: AppContainer) : ViewModel() {
                     ?.let { TrackHistory.load(container.appContext, it) }
                     ?: TrackHistory.EMPTY
             }
-            val view = StatsAggregator.aggregate(
-                lines.iterator(),
-                System.currentTimeMillis(),
-                windowMs = window.ms,
-                currentIds = history.currentIds,
-            )
+            val view = withContext(Dispatchers.Default) {
+                StatsAggregator.aggregate(
+                    lines.iterator(),
+                    System.currentTimeMillis(),
+                    windowMs = window.ms,
+                    currentIds = history.currentIds,
+                )
+            }
             _stats.value = view
             _history.value = history
             // Resolve track titles for the top-played rows so the Stats screen

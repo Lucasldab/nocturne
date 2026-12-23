@@ -43,4 +43,17 @@ class QueueOpsTest {
             QueueOps.entryKeys(listOf("a", "a", "a", "b"), listOf("x", "y", null, "x")),
         )
     }
+
+    @Test fun playNextAtTheEndOfTheListPlaysRightAfterTheCurrentSong() {
+        // List 0..4 shuffled as 3,4,0,2,1; 4 is playing, 5 and 6 were just added.
+        val order = listOf(3, 4, 0, 2, 1, 5, 6)
+        check(QueueOps.playNextTailOrder(order, 4) { it >= 5 } == listOf(3, 4, 5, 6, 0, 2, 1))
+        check(QueueOps.playNextTailOrder(listOf(3, 4, 5, 6, 0, 2, 1), 4) { it >= 5 } == null)
+    }
+
+    @Test fun addToQueueAtTheEndIsLeftAlone() {
+        check(QueueOps.playNextTailOrder(listOf(2, 0, 1, 3), 2) { false } == null)
+        check(QueueOps.playNextTailOrder(listOf(0), 0) { true } == null)
+        check(QueueOps.playNextTailOrder(emptyList(), 0) { true } == null)
+    }
 }

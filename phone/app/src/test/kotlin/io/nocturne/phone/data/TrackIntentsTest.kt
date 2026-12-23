@@ -27,6 +27,7 @@ class TrackIntentsTest {
     /** Every side effect in order: "drain[<unsynced rows>]" or "<unit> <id> <action>". */
     private val log = mutableListOf<String>()
     private var clock = 1_000L
+    private var storageDown = false
 
     @Before
     fun setUp() {
@@ -41,9 +42,14 @@ class TrackIntentsTest {
             drainPins = {
                 val rows = dao.unsyncedList()
                 log += "drain" + rows.map { "${it.id}=${it.pinned}" }
-                rows.forEach { dao.markSynced(it.id) }
+                rows.forEach { dao.markSynced(it.id, it.pinnedAt) }
             },
-            emitAction = { unit, id, action -> log += "$unit $id $action" },
+            emitAction = { unit, id, action ->
+                log += "$unit $id $action"
+                !storageDown
+            },
+            albumTracks = { albumId -> if (albumId == "al") listOf("a1", "a2") else emptyList() },
+            onActionLost = { log += "lost" },
             now = { clock++ },
         )
     }
@@ -104,9 +110,20 @@ class TrackIntentsTest {
     }
 
     @Test
-    fun unsyncAlbumEmitsAnAlbumAction() = runBlocking {
+    fun unsyncAlbumUnpinsAndUnsyncsEachOfItsSongs() = runBlocking {
+        intents.pin("a1")
+        intents.pin("other")
+        log.clear()
         intents.unsync("al", TrackIntents.ALBUM)
-        assertEquals(listOf("drain[]", "album al unsync"), log)
+        assertEquals(listOf("drain[a1=false]", "track a1 unsync", "track a2 unsync"), log)
+        assertTrue(pinned("other"))
+    }
+
+    @Test
+    fun aFailedActionIsReportedOnce() = runBlocking {
+        storageDown = true
+        intents.didntLike("al", TrackIntents.ALBUM)
+        assertEquals(listOf("track a1 delete", "track a2 delete", "lost"), log)
     }
 
     @Test
@@ -115,7 +132,7 @@ class TrackIntentsTest {
         log.clear()
         intents.didntLike("t1")
         intents.didntLike("al", TrackIntents.ALBUM)
-        assertEquals(listOf("track t1 delete", "album al delete"), log)
+        assertEquals(listOf("track t1 delete", "track a1 delete", "track a2 delete"), log)
         assertTrue(pinned("t1"))
     }
 }

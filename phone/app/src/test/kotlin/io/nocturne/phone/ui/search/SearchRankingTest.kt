@@ -55,4 +55,12 @@ class SearchRankingTest {
         )
         assertEquals(listOf("b", "a"), rankSearchResults("AENIMA", rows).map { it.id })
     }
+
+    @Test fun punctuationInANameStillCountsAsAnExactMatch() {
+        val rows = listOf(
+            track("a", "Blink 182 Tribute", "Someone"),
+            track("b", "Dammit", "blink-182"),
+        )
+        assertEquals(listOf("b", "a"), rankSearchResults("blink-182", rows).map { it.id })
+    }
 }

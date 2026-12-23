@@ -108,4 +108,23 @@ class TrackDaoTest {
         val nums = data.map { it.trackNumber }
         assertEquals((1..12).toList(), nums)
     }
+
+    @Test
+    fun albumsFollowTheTracksActuallyOnThePhone() = runTest {
+        val rows = synthCatalog(24)
+        db.trackDao().insertAll(rows)
+        fun album(id: String, resident: Boolean) = io.nocturne.phone.data.db.entity.AlbumEntity(
+            id = id, title = id, albumArtist = emptyList(), albumArtistId = "x", year = null,
+            trackCount = 12, totalSizeBytes = 0L, hasResident = resident,
+        )
+        val (a, b) = rows.map { it.albumId }.distinct()
+        db.albumDao().insertAll(listOf(album(a, false), album(b, true)))
+        db.trackDao().clearAllResident()
+        db.trackDao().setResidentFor(listOf(rows[0].id), true)
+
+        db.albumDao().refreshResident()
+
+        assertEquals(true, db.albumDao().byId(a)!!.hasResident)
+        assertEquals(false, db.albumDao().byId(b)!!.hasResident)
+    }
 }

@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Pure JVM relative-time formatter
- * for the SettingsScreen "Last event logged: ..." row.
+ * for the SyncScreen "last stats sync" row.
  *
  * Buckets:
  *   < 60s             → "just now"

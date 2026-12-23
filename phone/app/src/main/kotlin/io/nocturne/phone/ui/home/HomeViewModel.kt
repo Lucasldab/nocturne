@@ -80,12 +80,21 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             }
             _state.value = HomeState(
                 loading = false,
-                picks = picks,
-                recommendations = recs,
+                // The screen keys rows by these; a duplicate would crash it.
+                picks = picks.distinctBy { it.id.ifBlank { it.query } },
+                recommendations = recs.distinctBy { it.artistMbid.ifBlank { it.name } },
                 requested = _state.value.requested,
                 note = note,
             )
         }
+    }
+
+    /** Picks are songs already in the library: pin that copy to the phone. */
+    fun pin(pick: DiscoveryPick) {
+        if (pick.id.isBlank()) return fetch(pick.query)
+        if (pick.id in _state.value.requested) return
+        _state.value = _state.value.copy(requested = _state.value.requested + pick.id)
+        viewModelScope.launch(Dispatchers.IO) { container.trackIntents.pin(pick.id) }
     }
 
     /** Request a download. Safe to tap twice — the row is keyed by query. */

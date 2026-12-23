@@ -3,10 +3,15 @@ package io.nocturne.phone.data.stats
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.system.Os
 import android.util.Log
-import androidx.documentfile.provider.DocumentFile
 import io.nocturne.phone.data.prefs.SyncPrefs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.FileOutputStream
@@ -41,6 +46,7 @@ class JsonlFileWriter(
     private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val json = Json
+    private val mutex = Mutex()
 
     /**
      * Append a single JSONL line and fsync. Returns true on success.
@@ -53,25 +59,24 @@ class JsonlFileWriter(
         relativePath: String,
         event: T,
         serializer: KSerializer<T>,
-    ): Boolean {
-        val encoded = json.encodeToString(serializer, event) + "\n"  // LF only
-        val bytes = encoded.toByteArray(Charsets.UTF_8)
-        val fileUri = resolveOrCreateFile(treeUri, relativePath) ?: return false
-        return try {
-            writeAndFsync(fileUri, bytes)
-            syncPrefs.setLastStatsSyncAt(nowMs())
-            true
-        } catch (e: IOException) {
-            Log.w("JsonlFileWriter", "append failed for $relativePath: ${e.message}")
-            false
-        } catch (e: SecurityException) {
-            // Stale SAF grant — pre-0.4.40 builds only persisted READ. AppRoot's
-            // upgrade check clears the URI so FirstRunScreen re-prompts; here we
-            // just drop the event so the writer never escalates the SecurityException
-            // into an app-killing crash mid-playback.
-            Log.w("JsonlFileWriter", "SAF write denied for $relativePath: ${e.message}")
-            false
+    ): Boolean = withContext(Dispatchers.IO) {
+        val bytes = (json.encodeToString(serializer, event) + "\n").toByteArray(Charsets.UTF_8) // LF only
+        // One append at a time, so two first writes can't both create the file.
+        val ok = mutex.withLock {
+            try {
+                writeAndFsync(resolveOrCreateFile(treeUri, relativePath), bytes)
+                true
+            } catch (e: Exception) {
+                // IOException: storage. ErrnoException: fsync. SecurityException:
+                // folder grant gone. IllegalArgumentException: the provider's
+                // "no such file". None may take playback down with it.
+                if (e is CancellationException) throw e
+                Log.w("JsonlFileWriter", "append failed for $relativePath: $e")
+                false
+            }
         }
+        if (ok) runCatching { syncPrefs.setLastStatsSyncAt(nowMs()) }
+        ok
     }
 
     private fun writeAndFsync(fileUri: Uri, bytes: ByteArray) {
@@ -90,7 +95,8 @@ class JsonlFileWriter(
             // Fallback: provider doesn't support "wa". Open "rw", seek to end, write, fsync.
         }
         val pfdRw: ParcelFileDescriptor =
-            context.contentResolver.openFileDescriptor(fileUri, "rw") ?: return
+            context.contentResolver.openFileDescriptor(fileUri, "rw")
+                ?: throw IOException("no descriptor for $fileUri")
         try {
             FileOutputStream(pfdRw.fileDescriptor).use { fos ->
                 val ch = fos.channel
@@ -105,20 +111,37 @@ class JsonlFileWriter(
 
     /**
      * Resolve the file at `relativePath` under the SAF `treeUri`, creating any
-     * missing directories along the way. Returns null if any segment cannot be
-     * created (caller logs, drops the event for retry).
+     * missing directories along the way. Throws when a lookup fails: only a
+     * listing that worked and lacks the name may create, or a provider hiccup
+     * would leave a second "stats (1)" that nothing reads.
      */
-    private fun resolveOrCreateFile(treeUri: Uri, relativePath: String): Uri? {
-        var node: DocumentFile = DocumentFile.fromTreeUri(context, treeUri) ?: return null
+    private fun resolveOrCreateFile(treeUri: Uri, relativePath: String): Uri {
         val parts = relativePath.split("/")
-        for (segment in parts.dropLast(1)) {
-            node = node.findFile(segment)
-                ?: node.createDirectory(segment)
-                ?: return null
+        var docId = DocumentsContract.getTreeDocumentId(treeUri)
+        parts.forEachIndexed { i, name ->
+            docId = findChild(treeUri, docId, name) ?: run {
+                val mime = if (i < parts.lastIndex) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"
+                val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                val created = DocumentsContract.createDocument(context.contentResolver, parent, mime, name)
+                    ?: throw IOException("could not create $name")
+                DocumentsContract.getDocumentId(created)
+            }
         }
-        val leaf = parts.last()
-        val existing = node.findFile(leaf)
-        if (existing != null) return existing.uri
-        return node.createFile("application/octet-stream", leaf)?.uri
+        return DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+    }
+
+    private fun findChild(treeUri: Uri, parentId: String, name: String): String? {
+        val cursor = context.contentResolver.query(
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId),
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            ),
+            null, null, null,
+        ) ?: throw IOException("could not list $parentId")
+        return cursor.use { c ->
+            while (c.moveToNext()) if (c.getString(1) == name) return@use c.getString(0)
+            null
+        }
     }
 }

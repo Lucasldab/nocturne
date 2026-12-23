@@ -1,5 +1,7 @@
 package io.nocturne.phone.ui.search
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flowOn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -18,7 +20,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 sealed interface SearchResult {
     data object Idle : SearchResult
@@ -62,15 +63,18 @@ class SearchViewModel(
                     try {
                         // Rank a wide candidate set, then cap: FTS returns rowid
                         // order, so capping first could drop the best match.
-                        val rows = withContext(ioDispatcher) {
-                            val hits = container.db.searchDao().typeahead(ftsQuery, limit = CANDIDATE_LIMIT)
-                            rankSearchResults(input, hits).take(ROW_LIMIT)
-                        }
-                        _results.value = if (rows.isEmpty()) {
-                            SearchResult.Empty
-                        } else {
-                            SearchResult.Results(rows.toPersistentList())
-                        }
+                        container.db.searchDao().typeaheadFlow(ftsQuery, limit = CANDIDATE_LIMIT)
+                            .map { hits -> rankSearchResults(input, hits).take(ROW_LIMIT) }
+                            .flowOn(ioDispatcher)
+                            .collect { rows ->
+                                _results.value = if (rows.isEmpty()) {
+                                    SearchResult.Empty
+                                } else {
+                                    SearchResult.Results(rows.toPersistentList())
+                                }
+                            }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         _results.value = SearchResult.Error(
                             e.message ?: e::class.simpleName.orEmpty(),

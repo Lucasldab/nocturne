@@ -77,7 +77,7 @@ fun MiniPlayer(
     }
     // Poll position every 500ms so the 2dp top-strip moves smoothly while the
     // mini-player is mounted. ExoPlayer doesn't fire a callback per frame.
-    androidx.compose.runtime.LaunchedEffect(controller) {
+    io.nocturne.phone.ui.WhileStarted(controller) {
         while (true) {
             positionMs = controller.currentPosition
             durationMs = controller.duration

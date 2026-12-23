@@ -1,5 +1,9 @@
 package io.nocturne.phone.data
 
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import android.content.Context
 import androidx.room.Room
 import io.nocturne.phone.data.catalog.AlbumArtRepository
@@ -87,8 +91,29 @@ class AppContainer(
             pinDao = db.pinDao(),
             drainPins = { pinsWriter.drain() },
             emitAction = { unit, id, action -> actionsWriter.emit(unit, id, action) },
+            albumTracks = { albumId -> db.trackDao().listByAlbum(albumId).map { it.id } },
+            onActionLost = {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        applicationContext,
+                        "Could not send that to hearth, try again.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
         )
     }
+
+    /** What the last catalog / manifest import saw. Lives as long as the process. */
+    class ReconcileState {
+        val mutex = Mutex()
+        var catalogMtime = 0L
+        var manifestMtime = 0L
+    }
+    val reconcileState = ReconcileState()
+
+    /** False until the browser has shown once in this process (see BrowserRoot). */
+    var browserShown = false
 
     // Process-lifetime scope for writes that must outlive the screen that
     // asked for them (e.g. a staged unpin committed while its ViewModel is

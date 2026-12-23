@@ -23,13 +23,15 @@ import kotlinx.coroutines.flow.first
  *  - [didntLike]: delete it everywhere and blacklist it. Destructive; the pin
  *    row is left for the next catalog reconcile to drop.
  *
- * Writes are fire-and-forget: a failed JSONL append leaves the pin row
- * unsynced for the next drain, and an action line is simply not written.
+ * A failed JSONL append leaves the pin row unsynced for the next drain. A
+ * failed action line has no such row, so [onActionLost] tells the user.
  */
 class TrackIntents(
     private val pinDao: PinDao,
     private val drainPins: suspend () -> Unit,
-    private val emitAction: suspend (unit: String, id: String, action: String) -> Unit,
+    private val emitAction: suspend (unit: String, id: String, action: String) -> Boolean,
+    private val albumTracks: suspend (albumId: String) -> List<String>,
+    private val onActionLost: suspend () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun pin(id: String, unit: String = TRACK) {
@@ -40,7 +42,7 @@ class TrackIntents(
     suspend fun unpin(id: String, unit: String = TRACK) {
         pinDao.setPinned(id = id, pinned = false, ts = now())
         drainPins()
-        if (unit == TRACK) emitAction(TRACK, id, UNSYNC)
+        if (unit == TRACK) emitAll(listOf(id), UNSYNC)
     }
 
     /** Pin when not pinned, unpin when pinned. @return the new pinned state. */
@@ -52,13 +54,24 @@ class TrackIntents(
     }
 
     suspend fun unsync(id: String, unit: String = TRACK) {
-        pinDao.setPinned(id = id, pinned = false, ts = now())
+        val tracks = tracksOf(id, unit)
+        (tracks + id).distinct().forEach { pinDao.setPinned(id = it, pinned = false, ts = now()) }
         drainPins()
-        emitAction(unit, id, UNSYNC)
+        emitAll(tracks, UNSYNC)
     }
 
     suspend fun didntLike(id: String, unit: String = TRACK) {
-        emitAction(unit, id, DELETE)
+        emitAll(tracksOf(id, unit), DELETE)
+    }
+
+    // The daemon cannot look up albums (its tracks have no album id), so an
+    // album goes out as one action per song.
+    private suspend fun tracksOf(id: String, unit: String): List<String> =
+        if (unit == ALBUM) albumTracks(id) else listOf(id)
+
+    private suspend fun emitAll(ids: List<String>, action: String) {
+        val lost = ids.count { !emitAction(TRACK, it, action) }
+        if (lost > 0) onActionLost()
     }
 
     companion object {

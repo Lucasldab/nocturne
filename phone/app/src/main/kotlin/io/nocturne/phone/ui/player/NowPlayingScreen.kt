@@ -373,7 +373,7 @@ private fun NowPlayingBody(
 private fun NowPlayingProgressBar(controller: MediaController) {
     var positionMs by remember { mutableLongStateOf(controller.currentPosition) }
     var durationMs by remember { mutableLongStateOf(controller.duration) }
-    androidx.compose.runtime.LaunchedEffect(controller) {
+    io.nocturne.phone.ui.WhileStarted(controller) {
         while (true) {
             positionMs = controller.currentPosition
             durationMs = controller.duration

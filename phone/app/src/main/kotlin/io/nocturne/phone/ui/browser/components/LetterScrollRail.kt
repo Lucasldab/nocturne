@@ -16,7 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -79,8 +82,10 @@ fun LetterScrollRail(
     val railHeightPx = remember { mutableIntStateOf(0) }
     val lastTargetIdx = remember { mutableIntStateOf(-1) }
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
+    var dragging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(listState.isScrollInProgress, dragging) {
+        if (listState.isScrollInProgress || dragging) {
             alpha.snapTo(1f)
         } else {
             delay(1500L)
@@ -121,20 +126,38 @@ fun LetterScrollRail(
             .fillMaxHeight()
             .alpha(alpha.value)
             .onSizeChanged { railHeightPx.intValue = it.height }
-            .pointerInput(letterIndex) {
-                detectVerticalDragGestures(
-                    onDragStart = { offset -> handleY(offset.y) },
-                    onDragEnd = { lastTargetIdx.intValue = -1 },
-                    onDragCancel = { lastTargetIdx.intValue = -1 },
-                    onVerticalDrag = { change, _ ->
-                        change.consume()
-                        handleY(change.position.y)
-                    },
-                )
-            }
-            .pointerInput(letterIndex) {
-                detectTapGestures(onTap = { offset -> handleY(offset.y) })
-            },
+            // Touch only while visible: a faded rail sits on top of the rows
+            // and would take the taps meant for their PIN chips.
+            .then(
+                if (alpha.value == 0f) {
+                    Modifier
+                } else {
+                    Modifier
+                        .pointerInput(letterIndex) {
+                            detectVerticalDragGestures(
+                                onDragStart = { offset ->
+                                    dragging = true
+                                    handleY(offset.y)
+                                },
+                                onDragEnd = {
+                                    dragging = false
+                                    lastTargetIdx.intValue = -1
+                                },
+                                onDragCancel = {
+                                    dragging = false
+                                    lastTargetIdx.intValue = -1
+                                },
+                                onVerticalDrag = { change, _ ->
+                                    change.consume()
+                                    handleY(change.position.y)
+                                },
+                            )
+                        }
+                        .pointerInput(letterIndex) {
+                            detectTapGestures(onTap = { offset -> handleY(offset.y) })
+                        }
+                },
+            ),
         // Letters must span the FULL rail height so the y / 27 math in handleY
         // maps to the glyph under the finger; centred letters put '#' halfway
         // down while handleY targeted it at y≈0.

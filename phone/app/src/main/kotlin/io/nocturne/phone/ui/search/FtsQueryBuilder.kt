@@ -3,21 +3,20 @@ package io.nocturne.phone.ui.search
 import io.nocturne.phone.data.catalog.accentFold
 
 private val FTS_FORBIDDEN_CHARS = Regex("[\"*\\-+:()]")
-private val FTS_KEYWORDS = Regex("\\b(NEAR|AND|OR|NOT)\\b", RegexOption.IGNORE_CASE)
 private val WS_RUN = Regex("\\s+")
 
 /**
  * Build an FTS4 MATCH query from raw user input.
  *
  *  1. Accent-fold (so `café` matches the indexed `cafe` searchBlob).
- *  2. Strip FTS reserved operators + boolean keywords (defensive — single-user
- *     trust model means malicious queries are unlikely, but garbage input
- *     would otherwise raise a SQLite syntax error).
+ *  2. Strip FTS reserved characters; garbage input would otherwise raise a
+ *     SQLite syntax error. The words and/or/not/near stay: FTS4 reads them as
+ *     operators only in upper case, and step 1 lowercases.
  *  3. Collapse whitespace, split into tokens, join with implicit AND.
  *  4. Append `*` to the LAST token for prefix-match typeahead.
  *
  * Returns null when the input is blank, all-whitespace, or yields nothing
- * after the operator/keyword strip — the caller treats null as "no query".
+ * after the strip — the caller treats null as "no query".
  */
 fun buildFtsQuery(rawInput: String): String? {
     val cleaned = normalizeSearchInput(rawInput) ?: return null
@@ -32,7 +31,6 @@ fun normalizeSearchInput(rawInput: String): String? {
     if (folded.isBlank()) return null
     return folded
         .replace(FTS_FORBIDDEN_CHARS, " ")
-        .replace(FTS_KEYWORDS, " ")
         .replace(WS_RUN, " ")
         .trim()
         .ifEmpty { null }

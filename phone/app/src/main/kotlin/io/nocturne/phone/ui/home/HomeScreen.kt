@@ -86,8 +86,9 @@ fun HomeScreen(vm: HomeViewModel) {
                     if (pick.reason != commonReason) pick.reason.replace("_", " ") else "",
                 ).filter { it.isNotBlank() }.joinToString("  ·  "),
                 trailing = pick.album,
-                requested = pick.query in state.requested,
-                onTap = { vm.fetch(pick.query) },
+                requested = pick.id.ifBlank { pick.query } in state.requested,
+                onTap = { vm.pin(pick) },
+                action = "PIN" to "PINNED",
             )
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -123,6 +124,7 @@ private fun FeedRow(
     trailing: String,
     requested: Boolean,
     onTap: () -> Unit,
+    action: Pair<String, String> = "GET" to "QUEUED",
 ) {
     Row(
         modifier = Modifier
@@ -164,7 +166,7 @@ private fun FeedRow(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Text(
-                text = if (requested) "QUEUED" else "GET",
+                text = if (requested) action.second else action.first,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface,

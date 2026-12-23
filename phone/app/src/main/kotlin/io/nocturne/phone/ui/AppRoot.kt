@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +35,7 @@ import io.nocturne.phone.ui.firstrun.ImportState
 import io.nocturne.phone.ui.player.FirstPlayNotifGate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 private const val LOADING_SENTINEL = "__loading__"
 
@@ -72,8 +72,10 @@ fun AppRoot(app: NocturneApp) {
         val current = metaTreeUri
         if (current == null || current == LOADING_SENTINEL) return@LaunchedEffect
         val cr = container.appContext.contentResolver
-        val match = cr.persistedUriPermissions.firstOrNull { it.uri.toString() == current }
-        if (match != null && !match.isWritePermission) {
+        // No grant at all (revoked, or the folder was recreated) needs the
+        // same re-pick: every read and write would fail silently.
+        val match = cr.persistedUriPermissions.firstOrNull { it.uri == current.toUri() }
+        if (match == null || !match.isWritePermission) {
             runCatching {
                 cr.releasePersistableUriPermission(
                     current.toUri(),
@@ -85,6 +87,14 @@ fun AppRoot(app: NocturneApp) {
         }
     }
 
+    LaunchedEffect(musicTreeUri) {
+        val current = musicTreeUri
+        if (current == null || current == LOADING_SENTINEL) return@LaunchedEffect
+        val granted = container.appContext.contentResolver.persistedUriPermissions
+            .any { it.uri == current.toUri() && it.isReadPermission }
+        if (!granted) container.syncPrefs.clearMusicTreeUri()
+    }
+
     // Reconcile runs on cold start, on ON_RESUME and on a 45s mtime poll.
     // ON_RESUME matters because GrapheneOS aggressively kills backgrounded
     // apps; if nocturne dies while waiting for Syncthing to pull a file, the
@@ -93,24 +103,24 @@ fun AppRoot(app: NocturneApp) {
     // hit it. This is the path that makes pin-as-download "just work" without
     // any manual step.
     val reconcileScope = rememberCoroutineScope()
-    var lastReconciledMtime by remember { mutableLongStateOf(0L) }
-    var lastReconciledCatalogMtime by remember { mutableLongStateOf(0L) }
+    // Kept for the process, not the activity: a rotation must not re-import.
+    val reconciled = container.reconcileState
 
     // Reconcile order on every trigger: catalog first (covers schema +
     // newly-added tracks via full re-import), then manifest (cheap residency
     // flip) only if catalog was unchanged. CatalogReconciler restamps
     // residency in the same pass, so when it runs we skip the manifest leg.
-    suspend fun runReconcile(uri: String) {
+    // One at a time: cold start and ON_RESUME fire together.
+    suspend fun runReconcile(uri: String) = reconciled.mutex.withLock {
         val catCurrent = io.nocturne.phone.data.catalog.CatalogReconciler
             .catalogMtime(container.appContext, uri)
-        if (catCurrent != null && catCurrent != lastReconciledCatalogMtime) {
+        if (catCurrent != null && catCurrent != reconciled.catalogMtime) {
             val cat = io.nocturne.phone.data.catalog.CatalogReconciler.reconcile(
                 container.appContext, uri, container.db,
                 container.importer, container.syncPrefs,
-                container.queueRepository,
             )
             if (cat != null) {
-                lastReconciledCatalogMtime = cat
+                reconciled.catalogMtime = cat
                 trackCount = container.db.trackDao().count()
                 // The import just restamped residency from the raw manifest,
                 // so the verified-set cache no longer describes the DB.
@@ -128,7 +138,7 @@ fun AppRoot(app: NocturneApp) {
             container.appContext, uri, container.db,
             musicTreeUri.takeIf { it != LOADING_SENTINEL },
         )
-        if (mtime != null) lastReconciledMtime = mtime
+        if (mtime != null) reconciled.manifestMtime = mtime
     }
 
     // Cold-start path — fires once when metaTreeUri + trackCount become
@@ -151,9 +161,9 @@ fun AppRoot(app: NocturneApp) {
     // Long-foreground fallback: if user keeps the app open continuously and
     // a file lands, no ON_RESUME fires. Probe both catalog + manifest mtimes
     // every 45s.
-    LaunchedEffect(metaTreeUri, trackCount) {
-        if (metaTreeUri == LOADING_SENTINEL || metaTreeUri == null) return@LaunchedEffect
-        if (trackCount <= 0) return@LaunchedEffect
+    WhileStarted(metaTreeUri, trackCount) {
+        if (metaTreeUri == LOADING_SENTINEL || metaTreeUri == null) return@WhileStarted
+        if (trackCount <= 0) return@WhileStarted
         while (true) {
             kotlinx.coroutines.delay(45_000L)
             val uri = metaTreeUri ?: continue
@@ -161,8 +171,8 @@ fun AppRoot(app: NocturneApp) {
                 .catalogMtime(container.appContext, uri)
             val manCurrent = io.nocturne.phone.data.catalog.ManifestReconciler
                 .manifestMtime(container.appContext, uri)
-            val catalogChanged = catCurrent != null && catCurrent != lastReconciledCatalogMtime
-            val manifestChanged = manCurrent != null && manCurrent != lastReconciledMtime
+            val catalogChanged = catCurrent != null && catCurrent != reconciled.catalogMtime
+            val manifestChanged = manCurrent != null && manCurrent != reconciled.manifestMtime
             if (!catalogChanged && !manifestChanged) {
                 // Neither JSON moved, but Syncthing may have finished (or
                 // removed) an audio file since the last tick. That changes
@@ -254,6 +264,12 @@ private fun FirstRunRoute(
                     }
                     // If no URI is persisted, retry is a no-op; user can re-launch the
                     // app and the FirstRunScreen will re-prompt.
+                }
+            },
+            onPickAnother = {
+                scope.launch {
+                    container.syncPrefs.clearMetaTreeUri()
+                    vm.reset()
                 }
             },
         )

@@ -66,7 +66,7 @@ class LikeDaoTest {
             LikeEntity(id = "t2", unit = "track", liked = true, likedAt = 2L, synced = false),
         )
         check(db.likeDao().unsyncedList().size == 2)
-        db.likeDao().markSynced("t1", "track")
+        db.likeDao().markSynced("t1", "track", 1L)
         val remaining = db.likeDao().unsyncedList()
         check(remaining.size == 1 && remaining.first().id == "t2")
     }

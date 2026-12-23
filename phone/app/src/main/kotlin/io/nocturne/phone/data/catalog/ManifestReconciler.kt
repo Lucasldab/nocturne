@@ -1,5 +1,6 @@
 package io.nocturne.phone.data.catalog
 
+import androidx.room.withTransaction
 import android.content.Context
 import androidx.core.net.toUri
 import io.nocturne.phone.data.db.NocturneDatabase
@@ -167,9 +168,13 @@ object ManifestReconciler {
         // have not written since process start, so the DB may hold residency
         // from a previous run and must be restamped even if the set matches.
         if (appliedIds == next) return
-        db.trackDao().clearAllResident()
-        verifiedIds.chunked(CHUNK).forEach { batch ->
-            db.trackDao().setResidentFor(batch, true)
+        // One transaction: readers must never see the cleared state between.
+        db.withTransaction {
+            db.trackDao().clearAllResident()
+            verifiedIds.chunked(CHUNK).forEach { batch ->
+                db.trackDao().setResidentFor(batch, true)
+            }
+            db.albumDao().refreshResident()
         }
         appliedIds = next
     }

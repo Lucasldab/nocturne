@@ -5,6 +5,8 @@ import io.nocturne.phone.data.db.dao.LikeDao
 import io.nocturne.phone.data.db.entity.LikeEntity
 import io.nocturne.phone.data.prefs.SyncPrefs
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Drains the `likes` table to JSONL.
@@ -44,7 +46,12 @@ class LikesWriter(
         return drain() > 0 || syncPrefs.metaTreeUri.first() == null
     }
 
-    suspend fun drain(): Int {
+    // Drains can overlap (service start and a tap); each row goes out once.
+    private val mutex = Mutex()
+
+    suspend fun drain(): Int = mutex.withLock { drainPending() }
+
+    private suspend fun drainPending(): Int {
         val treeUriStr = syncPrefs.metaTreeUri.first() ?: return 0
         val treeUri = treeUriStr.toUri()
         val deviceId = syncPrefs.deviceId()
@@ -65,7 +72,7 @@ class LikesWriter(
                 serializer = LikeEvent.serializer(),
             )
             if (ok) {
-                likeDao.markSynced(like.id, like.unit)
+                likeDao.markSynced(like.id, like.unit, like.likedAt)
                 emitted++
             }
         }

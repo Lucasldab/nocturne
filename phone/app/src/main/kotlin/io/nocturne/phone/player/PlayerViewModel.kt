@@ -125,7 +125,7 @@ class PlayerViewModel(
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             android.widget.Toast.makeText(
                 context,
-                "Pick the music folder in Settings (5th tab) before playing.",
+                "Pick the music folder first: ◇ > sync.",
                 android.widget.Toast.LENGTH_LONG,
             ).show()
         }

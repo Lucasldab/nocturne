@@ -31,8 +31,9 @@ interface PinDao {
     @Query("SELECT * FROM pins WHERE synced = 0 ORDER BY pinnedAt ASC")
     suspend fun unsyncedList(): List<PinEntity>
 
-    @Query("UPDATE pins SET synced = 1 WHERE id = :id")
-    suspend fun markSynced(id: String)
+    /** [ts] is the pinnedAt that was written: a change made since stays unsynced. */
+    @Query("UPDATE pins SET synced = 1 WHERE id = :id AND pinnedAt = :ts")
+    suspend fun markSynced(id: String, ts: Long)
 
     /**
      * Toggle the pin/unpin state. Resets synced=0 and updates pinnedAt so the

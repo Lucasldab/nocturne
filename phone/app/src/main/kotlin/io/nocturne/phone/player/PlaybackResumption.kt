@@ -88,7 +88,10 @@ object PlaybackResumption {
         val items = MediaSession.MediaItemsWithStartPosition(
             /* mediaItems = */ resolved.map { (_, item) -> item },
             /* startIndex = */ startIndex,
-            /* startPositionMs = */ saved.currentPositionMs,
+            // The position belongs to the saved song. If that one is gone, the
+            // song taking its place starts from the beginning.
+            /* startPositionMs = */
+            if (resolved[startIndex].first == saved.currentIndex) saved.currentPositionMs else 0L,
         )
         return Restored(
             items = items,

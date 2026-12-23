@@ -41,7 +41,8 @@ class ShareReceiverActivity : ComponentActivity() {
         val container = (application as NocturneApp).container
         val dao = container.db.downloadDao()
         val latest = dao.latestFor(query)
-        if (latest != null && latest.state in IN_FLIGHT) return "nocturne: already requested"
+        val recent = latest != null && System.currentTimeMillis() - latest.requestedAt < IN_FLIGHT_MS
+        if (latest != null && recent && latest.state in IN_FLIGHT) return "nocturne: already requested"
 
         val id = UUID.randomUUID().toString()
         dao.upsert(DownloadEntity(id = id, query = query, requestedAt = System.currentTimeMillis()))
@@ -63,5 +64,8 @@ class ShareReceiverActivity : ComponentActivity() {
     private companion object {
         const val TAG = "nocturne-share"
         val IN_FLIGHT = setOf("pending", "queued", "running")
+
+        /** Older than this, the answer is not coming; allow asking again. */
+        const val IN_FLIGHT_MS = 24 * 60 * 60 * 1000L
     }
 }

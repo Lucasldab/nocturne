@@ -1,5 +1,7 @@
 package io.nocturne.phone.ui.browser
 
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flowOf
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
@@ -107,25 +109,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptySet(),
         )
-
-    /**
-     * Map of pinned track id -> pinnedAt epoch-ms. Powers the
-     * RecentlyDownloaded pin overlay. Filtered
-     * to unit="track" rows with pinned=true so unpinned tombstones don't leak
-     * into the ordering.
-     */
-    val pinnedAtById: StateFlow<Map<String, Long>> =
-        container.db.pinDao().flowAllPinned()
-            .map { rows ->
-                rows.asSequence()
-                    .filter { it.pinned && it.unit == "track" }
-                    .associate { it.id to it.pinnedAt }
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000),
-                initialValue = emptyMap(),
-            )
 
     // Room Flows rather than a one-shot listAll(), so when the catalog
     // reconciler flips isResident on already-loaded rows the screen
@@ -297,11 +280,9 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     // for the three non-Alphabetical modes (Alphabetical uses
     // tracksAlphabetical so the letter rail's row-index math stays valid).
     //
-    // Stats JSONL is read lazily and cached in [_statsView]: only modes that
+    // Stats JSONL is read when the list is opened: only modes that
     // need play counts / lastTs (MostListened + RecentlyListened) trigger
-    // the SAF read, and a second sort flip between those two reuses the
-    // cache. RecentlyDownloaded reads dateAdded directly from TrackEntity
-    // and bypasses the cache entirely.
+    // the SAF read. RecentlyDownloaded uses dateAdded and the pins instead.
     // -------------------------------------------------------------------------
 
     val trackSortMode: StateFlow<TrackSortMode> =
@@ -315,8 +296,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     fun setTrackSortMode(mode: TrackSortMode) {
         viewModelScope.launch { container.syncPrefs.setTrackSortMode(mode) }
     }
-
-    private val _statsView = MutableStateFlow<StatsView?>(null)
 
     /**
      * Reads the local stats JSONL via the same SAF pattern SystemViewModel
@@ -348,40 +327,36 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     val tracksSorted: StateFlow<List<TrackEntity>> =
         trackSortMode
             .flatMapLatest { mode ->
+                // Alphabetical uses tracksAlphabetical; an empty list keeps
+                // subscribers that don't gate on mode coherent.
+                if (mode == TrackSortMode.Alphabetical) return@flatMapLatest flowOf(emptyList())
                 flow {
-                    if (mode == TrackSortMode.Alphabetical) {
-                        // Alphabetical uses tracksAlphabetical; this StateFlow
-                        // is irrelevant. Emit an empty list so subscribers
-                        // that don't gate on mode see a coherent value.
-                        emit(emptyList())
-                        return@flow
+                    // Plays and pins are read once per visit, so rows don't
+                    // jump under the finger. The tracks stay live, so a
+                    // finished download shows up while the list is open.
+                    val stats = when (mode) {
+                        TrackSortMode.MostListened, TrackSortMode.RecentlyListened -> loadStatsView()
+                        else -> StatsView.empty()
                     }
-                    val all = withContext(Dispatchers.IO) {
-                        container.db.trackDao().listAll()
-                    }
-                    val needsStats = mode == TrackSortMode.MostListened ||
-                        mode == TrackSortMode.RecentlyListened
-                    val stats = if (needsStats) {
-                        _statsView.value ?: loadStatsView().also { _statsView.value = it }
-                    } else {
-                        StatsView.empty()
-                    }
-                    // StateFlow read is non-suspending, so no join point.
-                    val pinnedAtMap = if (mode == TrackSortMode.RecentlyDownloaded) {
-                        pinnedAtById.value
+                    val pinnedAt = if (mode == TrackSortMode.RecentlyDownloaded) {
+                        container.db.pinDao().flowAllPinned().first()
+                            .filter { it.pinned && it.unit == "track" }
+                            .associate { it.id to it.pinnedAt }
                     } else {
                         emptyMap()
                     }
-                    emit(
-                        TrackSorter.sort(
-                            tracks = all,
-                            mode = mode,
-                            perTrackPlays = stats.perTrackPlays,
-                            perTrackLastTs = stats.perTrackLastTs,
-                            perTrackPinnedAt = pinnedAtMap,
-                        ),
+                    emitAll(
+                        container.db.trackDao().flowAll().map { all ->
+                            TrackSorter.sort(
+                                tracks = all,
+                                mode = mode,
+                                perTrackPlays = stats.perTrackPlays,
+                                perTrackLastTs = stats.perTrackLastTs,
+                                perTrackPinnedAt = pinnedAt,
+                            )
+                        },
                     )
-                }
+                }.flowOn(Dispatchers.Default)
             }
             .stateIn(
                 scope = viewModelScope,

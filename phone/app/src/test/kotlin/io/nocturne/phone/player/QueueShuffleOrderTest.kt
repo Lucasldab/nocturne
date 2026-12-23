@@ -61,4 +61,17 @@ class QueueShuffleOrderTest {
         assertEquals(0, o.length)
         assertEquals(C.INDEX_UNSET, o.firstIndex)
     }
+
+    @Test fun aNewQueueStartsWithTheTappedSong() {
+        for (seed in 1L..20L) {
+            val o = QueueShuffleOrder(seed).cloneAndSet(10, 7) as QueueShuffleOrder
+            check(o.order().first() == 7)
+            check(o.order().sorted() == (0..9).toList())
+        }
+    }
+
+    @Test fun aNewQueueWithoutAStartIsStillAPermutation() {
+        val o = QueueShuffleOrder(1L).cloneAndSet(10, -1) as QueueShuffleOrder
+        check(o.order().sorted() == (0..9).toList())
+    }
 }

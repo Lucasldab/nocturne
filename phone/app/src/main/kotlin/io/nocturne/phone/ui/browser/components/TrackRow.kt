@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
  *
  * Queue actions:
  *  - Tap (resident only) → onTap (typically: play album from this track)
- *  - Tap (non-resident)  → onPinClick (offer to pin)
+ *  - Tap (non-resident)  → onPinClick (offer to pin); nothing if already pinned
  *  - Swipe right         → opens a DropdownMenu with "Play next" / "Add to queue"
  *
  * Swipe distance threshold is 80dp; the row visually shifts with the drag and
@@ -103,7 +103,12 @@ fun TrackRow(
                     modifier = Modifier
                         .weight(1f)
                         .combinedClickable(
-                            onClick = if (track.isResident) onTap else onPinClick,
+                            onClick = when {
+                                track.isResident -> onTap
+                                !isPinned -> onPinClick
+                                // Still downloading: a tap must not unpin it.
+                                else -> ({})
+                            },
                             onLongClick = { showActionsSheet = true },
                         ),
                     verticalAlignment = Alignment.CenterVertically,

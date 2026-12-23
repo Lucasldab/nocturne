@@ -40,6 +40,11 @@ class FirstRunViewModel(
         }
     }
 
+    /** Back to the folder picker after a failed import. */
+    fun reset() {
+        _state.value = ImportState.NotStarted
+    }
+
     fun retry(treeUri: Uri) {
         _state.value = ImportState.NotStarted
         viewModelScope.launch {

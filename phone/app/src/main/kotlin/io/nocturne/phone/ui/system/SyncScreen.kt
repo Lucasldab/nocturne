@@ -1,5 +1,8 @@
 package io.nocturne.phone.ui.system
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +40,7 @@ import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.catalog.CatalogReconciler
 import io.nocturne.phone.data.catalog.ManifestReconciler
 import io.nocturne.phone.data.db.entity.DownloadEntity
+import io.nocturne.phone.ui.WhileStarted
 import io.nocturne.phone.ui.browser.BrowserViewModel
 import io.nocturne.phone.ui.settings.RelativeTimeFormatter
 import kotlinx.coroutines.flow.first
@@ -107,6 +111,22 @@ fun SyncScreen(container: AppContainer, browserVm: BrowserViewModel? = null) {
             lastSync = "—",
             active = musicUri != null,
         )
+        val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+        val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                scope.launch { container.syncPrefs.setMusicTreeUri(uri.toString()) }
+            }
+        }
+        Text(
+            text = "$ change music folder",
+            style = monoStyle(13),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { musicPicker.launch(null) }
+                .padding(vertical = 8.dp),
+        )
 
         SectionHeader("device")
         KV("device id",  if (deviceId.isEmpty()) "…" else deviceId)
@@ -156,7 +176,6 @@ fun SyncScreen(container: AppContainer, browserVm: BrowserViewModel? = null) {
                     scope.launch {
                         val catalog = CatalogReconciler.reconcile(
                             ctx, uri, container.db, container.importer, container.syncPrefs,
-                            container.queueRepository,
                         )
                         // Always run the manifest leg. A catalog import
                         // restamps isResident from the raw manifest without
@@ -263,7 +282,7 @@ private fun DownloadSection(container: AppContainer) {
     var query by remember { mutableStateOf("") }
 
     // Periodic 5s status poll, scoped to this section's visibility.
-    LaunchedEffect(Unit) { vm.pollLoop() }
+    WhileStarted { vm.pollLoop() }
 
     Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         // Terminal-style input. Prefix "$ " is rendered separately so it

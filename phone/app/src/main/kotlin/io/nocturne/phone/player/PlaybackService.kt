@@ -151,13 +151,7 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 // Missing file — auto-skip first, then suppress repeat toasts
-                // within the rolling 5s window. Robustness for shuffle mode:
-                // hasNextMediaItem() can return false in shuffle order even
-                // when other queue items are loadable. If we have >1 items in
-                // queue total, prefer seekToNextMediaItem (Media3 handles
-                // shuffle ordering); fall back to a manual jump-to-index for
-                // the wrap case so a 'random' run never dead-ends on a single
-                // missing file.
+                // within the rolling 5s window.
                 val queueSize = player.mediaItemCount
                 val canRecover = queueSize > 1
                 if (canRecover && !missingGuard.shouldSkip(queueSize)) {
@@ -170,16 +164,15 @@ class PlaybackService : MediaSessionService() {
                 }
                 mainHandler.post {
                     if (canRecover) {
+                        // Follows shuffle order, and wraps only with repeat-all
+                        // on. At the end of the queue: stay stopped, as after
+                        // any last song.
                         try {
                             if (player.hasNextMediaItem()) {
                                 player.seekToNextMediaItem()
-                            } else {
-                                // End of queue under current order — wrap to start.
-                                val target = (player.currentMediaItemIndex + 1) % queueSize
-                                player.seekTo(target, 0L)
+                                // Keeps playWhenReady, so a paused player stays paused.
+                                player.prepare()
                             }
-                            player.prepare()
-                            player.play()
                         } catch (e: Exception) {
                             android.util.Log.e("nocturne", "auto-skip failed: ${e.message}", e)
                         }
@@ -299,6 +292,7 @@ class PlaybackService : MediaSessionService() {
                 // always transition the current item, so persist them here.
                 if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
                 applyPendingRestore(player)
+                keepPlayNextNext(player)
                 enqueueSnapshot(player)
             }
 
@@ -421,6 +415,25 @@ class PlaybackService : MediaSessionService() {
             i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, /* shuffleModeEnabled = */ true)
         }
         return if (order.size == itemCount) order else emptyList()
+    }
+
+    private var lastItemCount = 0
+
+    /**
+     * "Play next" onto the end of the list looks like "add to queue" to
+     * [QueueShuffleOrder], which sees only indices, so with shuffle on the song
+     * went last. The items say which it was; move them behind the current one.
+     */
+    private fun keepPlayNextNext(player: ExoPlayer) {
+        val count = player.mediaItemCount
+        val grew = count > lastItemCount
+        lastItemCount = count
+        if (!grew) return
+        val order = shufflePlayOrder(player.currentTimeline, count)
+        val fixed = QueueOps.playNextTailOrder(order, player.currentMediaItemIndex) { i ->
+            player.getMediaItemAt(i).queuedBy() == QueueOps.QUEUED_NEXT
+        } ?: return
+        player.setShuffleOrder(QueueShuffleOrder(fixed.toIntArray(), System.currentTimeMillis()))
     }
 
     /**

@@ -20,5 +20,4 @@ object Routes {
 
     const val NOW_PLAYING = "now-playing"
 
-    const val SETTINGS = "settings"
 }

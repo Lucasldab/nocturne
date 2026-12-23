@@ -35,7 +35,6 @@ import io.nocturne.phone.ui.browser.components.NocturneBottomNav
 import io.nocturne.phone.ui.gap.GapSheet
 import io.nocturne.phone.ui.player.MiniPlayer
 import io.nocturne.phone.ui.player.NowPlayingScreen
-import io.nocturne.phone.ui.settings.SettingsScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -97,6 +96,9 @@ fun BrowserRoot(
     // until the NavHost below has composed, so currentBackStackEntry is never
     // read as null here).
     LaunchedEffect(Unit) {
+        // A rotation recreates the activity too; that is not a cold start.
+        if (container.browserShown) return@LaunchedEffect
+        container.browserShown = true
         val restored = nav.currentBackStackEntryFlow.first()
         if (restored.destination.route == Routes.NOW_PLAYING) {
             if (!nav.popBackStack(Routes.HOME, false)) {
@@ -402,9 +404,6 @@ fun BrowserRoot(
                     )
                 }
                 composable(Routes.GENRES) { GenresScreen(vm) }
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(container = container)
-                }
                 composable(
                     route = Routes.ALBUM_DETAIL_PATTERN,
                     arguments = listOf(navArgument("albumId") { type = NavType.StringType }),
@@ -477,6 +476,7 @@ fun BrowserRoot(
                     // to requestPlay so the gate's AlertDialog (if any) is not
                     // rendered behind the still-present overlay scrim.
                     showSearch = false
+                    inUtility = false // it would hide the player behind its own screen
                     requestPlay {
                         playerVm.playSingleTrack(track)
                         nav.navigate(Routes.NOW_PLAYING)

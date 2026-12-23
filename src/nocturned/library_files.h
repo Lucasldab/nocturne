@@ -42,6 +42,14 @@ void library_files_set_link_fn_for_testing(library_files_link_fn fn);
 
 /* ---- rotate: resident copies ---- */
 
+/* 1 if the residency row of `sha` records a transcode, 0 if not, -1 on a DB
+ * error. */
+int library_files_has_transcode(struct nocturne_db *db, const char *sha);
+
+/* 1 if another track's residency row records the same transcode file as
+ * `sha`'s: one of the two would play the other's audio. */
+int library_files_transcode_shared(struct nocturne_db *db, const char *sha);
+
 /* Create <library_root>/resident/.nomedia so Android's media scanner skips
  * the synced tree. Best-effort. */
 void library_files_mark_resident_tree(const char *library_root);
@@ -63,12 +71,13 @@ int library_files_move(struct nocturne_db *db, const char *library_root,
 
 /* Transcode-mode promote, split around the encode so encodes can run in
  * parallel: begin derives resident/<rel>.<ext> and creates its folder;
- * the caller encodes archive_path → transcode_path unless `already`; end
- * records the copy in residency_state and links the album covers. */
+ * the caller encodes archive_path → transcode_path (through tmp_dir, see
+ * transcode_audio_atomic) unless `already`; end records the copy in residency_state and links the album covers. */
 struct library_files_promote {
     const char *sha;            /* borrowed */
     char *archive_path;         /* NULL after a failed begin */
     char *transcode_path;
+    char *tmp_dir;              /* where to encode before the rename */
     int already;                /* copy already on disk: skip the encode */
 };
 
@@ -91,9 +100,16 @@ void library_files_promote_free(struct library_files_promote *p);
 
 /* Transcode-mode demote: remove the resident transcode, clear the row's
  * transcode columns, location='archive'. The archive source is untouched.
+ * If the file cannot be removed the row is kept, so the next run retries.
  * Returns 0 or -1 (counted). */
 int library_files_demote(struct nocturne_db *db, const char *sha,
                          const char *iso, struct rotate_stats *out);
+
+/* Reset `sha`'s residency row to 'archive' without touching any file, for a
+ * copy that is already gone or belongs to another track. Returns 0 or -1
+ * (counted). */
+int library_files_forget_copy(struct nocturne_db *db, const char *sha,
+                              const char *iso, struct rotate_stats *out);
 
 /* Transcode mode: when the archive source was renamed (beets case merge),
  * move the existing transcode to the path now derived from it, without
@@ -111,9 +127,11 @@ void library_files_tidy(struct nocturne_db *db, const char *library_root,
 
 /* ---- actions: a track leaves the library ---- */
 
-/* Remove every file `sha` owns: the archive source and the resident
- * transcode (ENOENT is fine; counted in files_removed / bytes_freed /
- * errors), then call `forget` to drop its rows. Only when `forget` returns
+/* Remove every file `sha` owns: the resident transcode, then the archive
+ * source (ENOENT is fine; counted in files_removed / bytes_freed / errors),
+ * then call `forget` to drop its rows. If a file cannot be removed, stops
+ * there and returns -1 without calling `forget`, so nothing is recorded as
+ * deleted while its audio is still on disk. Only when `forget` returns
  * 0: if the album folder is left holding nothing but covers (and so is its
  * resident twin), remove the covers and the emptied album and artist
  * folders. Returns forget's result. */

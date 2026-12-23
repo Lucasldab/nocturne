@@ -250,6 +250,94 @@ static char *path_with_ext(const char *path, const char *new_ext)
     return out;
 }
 
+/* The resident path a transcode of `sha` belongs at: `resident_path` (its
+ * archive path with the segment swapped) with `new_ext`. Two sources in one
+ * folder that differ only in extension (01.flac + 01.mp3) would both map to
+ * 01.opus and share one file, so all but the lowest sha get their sha in the
+ * name. That depends only on the tracks table, never on what is resident, so
+ * a name does not change as tracks come and go. Caller frees. */
+static char *transcode_path_for(struct sqlite3 *raw, const char *sha,
+                                const char *archive_path,
+                                const char *resident_path,
+                                const char *new_ext)
+{
+    char *plain = path_with_ext(resident_path, new_ext);
+    char *stem = path_with_ext(archive_path, ".");
+    if (!plain || !stem) { free(plain); free(stem); return NULL; }
+
+    /* "<stem>." up to "<stem>/": a range on the path index. A further dot
+     * means a longer stem ("01.live.flac"), which maps elsewhere. */
+    sqlite3_stmt *st = NULL;
+    int twin = -1;
+    if (sqlite3_prepare_v2(raw,
+            "SELECT 1 FROM tracks "
+            "WHERE path >= ?1 AND path < substr(?1, 1, length(?1) - 1) || '/' "
+            "  AND instr(substr(path, length(?1) + 1), '.') = 0 "
+            "  AND instr(substr(path, length(?1) + 1), '/') = 0 "
+            "  AND sha256 < ?2 LIMIT 1",
+            -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, stem, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(st, 2, sha, -1, SQLITE_TRANSIENT);
+        int rc = sqlite3_step(st);
+        twin = rc == SQLITE_ROW ? 1 : rc == SQLITE_DONE ? 0 : -1;
+    }
+    sqlite3_finalize(st);
+    free(stem);
+    if (twin == 0) return plain;
+
+    char *out = NULL;
+    if (twin == 1) {
+        char *ext = NULL;
+        if (asprintf(&ext, ".%.8s%s", sha, new_ext) >= 0) {
+            out = path_with_ext(resident_path, ext);
+            free(ext);
+        }
+    }
+    free(plain);
+    return out;
+}
+
+/* Who else uses `path`: 2 if it is a track's original, 1 if another track's
+ * residency row records it as its transcode, 0 if nobody, -1 on a DB error. */
+static int path_taken(struct sqlite3 *raw, const char *sha, const char *path)
+{
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(raw,
+            "SELECT CASE "
+            "  WHEN EXISTS (SELECT 1 FROM tracks WHERE path = ?1) THEN 2 "
+            "  WHEN EXISTS (SELECT 1 FROM residency_state "
+            "               WHERE transcode_path = ?1 AND sha256 <> ?2) THEN 1 "
+            "  ELSE 0 END",
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_text(st, 1, path, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 2, sha, -1, SQLITE_TRANSIENT);
+    int hit = sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int(st, 0) : -1;
+    sqlite3_finalize(st);
+    return hit;
+}
+
+int library_files_has_transcode(struct nocturne_db *db, const char *sha)
+{
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db_handle(db),
+            "SELECT EXISTS (SELECT 1 FROM residency_state "
+            "               WHERE sha256 = ?1 AND transcode_path IS NOT NULL)",
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_text(st, 1, sha, -1, SQLITE_TRANSIENT);
+    int hit = sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int(st, 0) : -1;
+    sqlite3_finalize(st);
+    return hit;
+}
+
+int library_files_transcode_shared(struct nocturne_db *db, const char *sha)
+{
+    struct sqlite3 *raw = db_handle(db);
+    char *path = lookup_transcode_path(raw, sha);
+    int hit = path ? path_taken(raw, sha, path) : 0;
+    free(path);
+    return hit > 0;
+}
+
 /* Album-folder cover sidecars to propagate from archive/ → resident/.
  * Phone-side AlbumArtRepository falls back to these when MMR returns no
  * embedded picture (opus drops it during transcode). Without the link,
@@ -335,8 +423,10 @@ void library_files_promote_free(struct library_files_promote *p)
 {
     free(p->archive_path);
     free(p->transcode_path);
+    free(p->tmp_dir);
     p->archive_path = NULL;
     p->transcode_path = NULL;
+    p->tmp_dir = NULL;
 }
 
 int library_files_promote_begin(struct nocturne_db *db, const char *library_root,
@@ -382,18 +472,34 @@ int library_files_promote_begin(struct nocturne_db *db, const char *library_root
         return -1;
     }
 
-    char *transcode_path = path_with_ext(resident_dir_path, new_ext);
+    char *transcode_path = transcode_path_for(raw, sha, archive_path,
+                                              resident_dir_path, new_ext);
     free(resident_dir_path);
-    if (!transcode_path) {
+    if (!transcode_path ||
+        asprintf(&j->tmp_dir, "%s/" TRANSCODE_TMP_DIR, library_root) < 0) {
+        j->tmp_dir = NULL;
         out->errors++;
-        free(archive_path);
+        free(archive_path); free(transcode_path);
         return -1;
     }
 
     /* Idempotence: existing transcode at the same path → skip the ffmpeg
-     * run, just refresh the residency row. */
+     * run, just refresh the residency row. Not when another row records that
+     * file too: it may hold the other track's audio, so encode over it. A
+     * file that is some track's original must never be encoded over. */
+    int taken = path_taken(raw, sha, transcode_path);
+    if (taken < 0 || taken == 2) {
+        fprintf(stderr, "rotate: %s: %s %s; skipping\n", sha, transcode_path,
+                taken == 2 ? "is another track's original" : "lookup failed");
+        out->errors++;
+        free(archive_path); free(transcode_path);
+        free(j->tmp_dir);
+        j->tmp_dir = NULL;
+        return -1;
+    }
     struct stat st;
-    j->already = (stat(transcode_path, &st) == 0 && S_ISREG(st.st_mode));
+    j->already = (taken == 0 && stat(transcode_path, &st) == 0 &&
+                  S_ISREG(st.st_mode));
 
     if (!j->already && mkparents(transcode_path) != 0) {
         fprintf(stderr, "rotate: mkdir -p for %.*s failed: %s\n",
@@ -401,6 +507,8 @@ int library_files_promote_begin(struct nocturne_db *db, const char *library_root
                 strerror(errno));
         out->errors++;
         free(archive_path); free(transcode_path);
+        free(j->tmp_dir);
+        j->tmp_dir = NULL;
         return -1;
     }
     j->archive_path = archive_path;
@@ -423,8 +531,8 @@ int library_files_promote_end(struct nocturne_db *db,
             fprintf(stderr, "rotate: transcode failed for %.*s (rc=%d)\n",
                     (int) strlen(sha), sha, encode_rc);
             out->errors++;
-            /* Best-effort cleanup of partial output. */
-            unlink(j->transcode_path);
+            /* No partial output to clean up: transcode_audio_atomic only
+             * renames finished files into resident/. */
             library_files_promote_free(j);
             return -1;
         }
@@ -468,14 +576,26 @@ int library_files_demote(struct nocturne_db *db, const char *sha,
     struct sqlite3 *raw = db_handle(db);
     char *transcode_path = lookup_transcode_path(raw, sha);
     if (transcode_path) {
-        if (unlink(transcode_path) != 0 && errno != ENOENT) {
+        /* A file somebody else records too stays for them. */
+        if (path_taken(raw, sha, transcode_path) == 0 &&
+            unlink(transcode_path) != 0 && errno != ENOENT) {
             fprintf(stderr, "rotate: unlink(%s) failed: %s\n",
                     transcode_path, strerror(errno));
-            /* Non-fatal — DB still gets updated; user can clean up. */
+            /* Keep the row: clearing it would leave the file on the phone
+             * with nothing referring to it. The next rotate retries. */
+            out->errors++;
+            free(transcode_path);
+            return -1;
         }
         free(transcode_path);
     }
-    if (upsert_residency_archive_clear_transcode(raw, sha, iso) != 0) {
+    return library_files_forget_copy(db, sha, iso, out);
+}
+
+int library_files_forget_copy(struct nocturne_db *db, const char *sha,
+                              const char *iso, struct rotate_stats *out)
+{
+    if (upsert_residency_archive_clear_transcode(db_handle(db), sha, iso) != 0) {
         fprintf(stderr, "rotate: residency clear for %.*s failed\n",
                 (int) strlen(sha), sha);
         out->errors++;
@@ -543,7 +663,7 @@ void library_files_relocate(struct nocturne_db *db, const char *library_root,
     const char *cur_slash = cur ? strrchr(cur, '/') : NULL;
     const char *cur_ext = cur_slash ? strrchr(cur_slash, '.') : NULL;
     char *expected = (res_base && cur_check && cur_ext)
-        ? path_with_ext(res_base, cur_ext) : NULL;
+        ? transcode_path_for(raw, sha, archive_path, res_base, cur_ext) : NULL;
     free(res_base);
     free(cur_check);
 
@@ -559,6 +679,14 @@ void library_files_relocate(struct nocturne_db *db, const char *library_root,
             "rotate: relocate %s: %s exists and is not a regular file; "
             "skipping\n", sha, expected);
         out->errors++;
+        free(archive_path); free(cur); free(expected);
+        return;
+    }
+    if (occupied && path_taken(raw, sha, expected) != 0) {
+        /* Another track's copy, which moves away on its own turn. Adopting it
+         * would play the wrong song; the next rotate gets the free name. */
+        fprintf(stderr, "rotate: relocate %s: %s belongs to another track; "
+                "will retry\n", sha, expected);
         free(archive_path); free(cur); free(expected);
         return;
     }
@@ -732,7 +860,7 @@ static void remove_orphans_in(const char *dir, const struct file_id_set *refs,
 }
 
 /* Transcode mode ONLY: delete audio under resident/ that no
- * residency_state.transcode_path references. Those files are derived — the
+ * residency_state.transcode_path or tracks.path references. Those files are derived — the
  * archive FLAC is the source — and nothing manages them: no covers, never
  * demoted, and they pin their dirs against prune_resident_tree. They came
  * from tracks rows deleted while their transcode stayed on disk (see
@@ -747,7 +875,12 @@ static void remove_orphan_transcodes(struct sqlite3 *raw,
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(raw,
             "SELECT transcode_path FROM residency_state "
-            "WHERE transcode_path IS NOT NULL",
+            "WHERE transcode_path IS NOT NULL "
+            /* Originals that predate transcoding still live under resident/
+             * until transcode-migrate moves them; .opus and .m4a ones look
+             * just like transcodes. */
+            "UNION ALL SELECT path FROM tracks "
+            "WHERE instr(path, '/resident/') > 0",
             -1, &stmt, NULL) != SQLITE_OK)
         return;
     int rc;
@@ -1168,27 +1301,31 @@ int library_files_remove_track(struct nocturne_db *db, const char *sha,
     char *transcode_path = fetch_text(raw,
         "SELECT transcode_path FROM residency_state WHERE sha256=?", sha);
 
-    /* Unlink files (ENOENT non-fatal — file may already be gone). */
-    if (archive_path) {
-        if (unlink(archive_path) == 0) {
-            out->files_removed++;
-            out->bytes_freed += size;
-        } else if (errno != ENOENT) {
-            fprintf(stderr, "delete: unlink(%s): %s\n", archive_path, strerror(errno));
-            out->errors++;
-        }
-    }
-    if (transcode_path) {
+    /* Unlink files (ENOENT non-fatal — file may already be gone). The copy
+     * goes first: if it cannot be removed the original is still untouched. */
+    int rc = 0;
+    if (transcode_path && path_taken(raw, sha, transcode_path) != 2) {
         if (unlink(transcode_path) == 0) {
             out->files_removed++;
             /* transcode size lookup is in the row we're about to drop; let it go */
         } else if (errno != ENOENT) {
             fprintf(stderr, "delete: unlink(%s): %s\n", transcode_path, strerror(errno));
             out->errors++;
+            rc = -1;
+        }
+    }
+    if (rc == 0 && archive_path) {
+        if (unlink(archive_path) == 0) {
+            out->files_removed++;
+            out->bytes_freed += size;
+        } else if (errno != ENOENT) {
+            fprintf(stderr, "delete: unlink(%s): %s\n", archive_path, strerror(errno));
+            out->errors++;
+            rc = -1;
         }
     }
 
-    int rc = forget(db, sha, ctx);
+    if (rc == 0) rc = forget(db, sha, ctx);
     if (rc == 0 && archive_path) remove_album_leftovers(archive_path);
 
     free(archive_path); free(transcode_path);

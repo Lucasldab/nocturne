@@ -16,8 +16,9 @@
  *
  * Tracks NOT currently resident (location='archive') are no-ops here.
  *
- * Idempotent on re-run: tracks already at archive/<rel> with a transcode
- * file present + DB row are skipped.
+ * Idempotent on re-run: a migrated track's path is under archive/, so it is
+ * no longer selected. One interrupted halfway is finished from where it
+ * stopped.
  *
  * Driven by `nocturned transcode-migrate [--apply]`. Default is dry-run.
  */
@@ -182,18 +183,34 @@ static int migrate_one(struct nocturne_db *db, const char *sha,
         return -1;
     }
 
-    /* Idempotence: if archive_path already exists AND transcode_path exists
-     * AND DB row already has the transcode metadata, this row is done. We
-     * detect by checking the on-disk files; the DB row is updated below
-     * regardless to refresh updated_at. */
-    struct stat ast, tst;
+    /* This row is still at resident/, so it is not done, whatever is on disk:
+     * an interrupted run leaves the archive link and maybe the transcode
+     * behind. Each step below skips only its own finished work. */
+    struct stat cst, ast, tst;
     int archive_present = (stat(archive_path, &ast) == 0 && S_ISREG(ast.st_mode));
-    int transcode_present = (stat(transcode_path, &tst) == 0 && S_ISREG(tst.st_mode));
+    /* An .opus or .m4a original has the transcode's own name; the encode
+     * then replaces it, once the archive link holds the original. */
+    int in_place = (strcmp(cur_path, transcode_path) == 0);
+    int transcode_present = (!in_place && stat(transcode_path, &tst) == 0 &&
+                             S_ISREG(tst.st_mode));
+    int cur_present = (stat(cur_path, &cst) == 0 && S_ISREG(cst.st_mode));
 
-    if (archive_present && transcode_present) {
-        out->already++;
+    /* Step 3 unlinks cur_path because archive_path is the same file. If it
+     * is some other file, that unlink would destroy the only copy. */
+    if (archive_present && cur_present &&
+        (ast.st_dev != cst.st_dev || ast.st_ino != cst.st_ino)) {
+        fprintf(stderr,
+            "transcode-migrate: %s exists and is not the same file as %s; "
+            "refusing to touch either\n", archive_path, cur_path);
+        out->errors++;
         free(archive_path); free(transcode_path);
-        return 0;
+        return -1;
+    }
+    if (!archive_present && !cur_present) {
+        fprintf(stderr, "transcode-migrate: %s is missing; skipping\n", cur_path);
+        out->errors++;
+        free(archive_path); free(transcode_path);
+        return -1;
     }
 
     out->planned++;
@@ -252,12 +269,21 @@ static int migrate_one(struct nocturne_db *db, const char *sha,
             free(archive_path); free(transcode_path);
             return -1;
         }
-        int trc = transcode_audio(cur_path, transcode_path, tc, NULL);
+        char *tmp_dir = NULL;
+        const char *seg = strstr(cur_path, "/resident/");
+        if (!seg || asprintf(&tmp_dir, "%.*s/" TRANSCODE_TMP_DIR,
+                             (int) (seg - cur_path), cur_path) < 0) {
+            out->errors++;
+            free(archive_path); free(transcode_path);
+            return -1;
+        }
+        int trc = transcode_audio_atomic(archive_path, transcode_path, tmp_dir,
+                                         sha, tc, NULL);
+        free(tmp_dir);
         if (trc != 0) {
             fprintf(stderr,
                 "transcode-migrate: transcode %s failed (rc=%d)\n",
-                cur_path, trc);
-            unlink(transcode_path);  /* drop partial output */
+                archive_path, trc);
             out->errors++;
             free(archive_path); free(transcode_path);
             return -1;
@@ -272,7 +298,7 @@ static int migrate_one(struct nocturne_db *db, const char *sha,
     }
 
     /* Step 3: drop the resident FLAC hardlink (archive copy still present). */
-    if (unlink(cur_path) != 0 && errno != ENOENT) {
+    if (!in_place && unlink(cur_path) != 0 && errno != ENOENT) {
         fprintf(stderr, "transcode-migrate: unlink(%s) failed: %s\n",
                 cur_path, strerror(errno));
         out->errors++;
@@ -367,7 +393,7 @@ int transcode_migrate_cmd_main(struct cli_args *args)
     if (sqlite3_prepare_v2(db_handle(db),
             "SELECT t.sha256, t.path, COALESCE(r.location,'archive') "
             "FROM tracks t LEFT JOIN residency_state r ON r.sha256=t.sha256 "
-            "WHERE t.path LIKE '%/resident/%' "
+            "WHERE instr(t.path, '/resident/') > 0 "
             "ORDER BY t.sha256",
             -1, &st, NULL) != SQLITE_OK) {
         fprintf(stderr, "transcode-migrate: prepare failed\n");

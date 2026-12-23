@@ -117,13 +117,21 @@ static int load_set(struct sqlite3 *raw, const char *sql, struct sha_set *out)
 {
     sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(raw, sql, -1, &stmt, NULL) != SQLITE_OK) return -1;
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
         const unsigned char *t = sqlite3_column_text(stmt, 0);
         if (t && set_add(out, (const char *) t) != 0) {
             sqlite3_finalize(stmt); return -1;
         }
     }
     sqlite3_finalize(stmt);
+    /* A set cut short by a read error is not a smaller set: a short manifest
+     * would demote everything missing from it. */
+    if (rc != SQLITE_DONE) {
+        fprintf(stderr, "rotate: reading the track lists failed: %s\n",
+                sqlite3_errmsg(raw));
+        return -1;
+    }
     set_sort(out);
     return 0;
 }
@@ -146,7 +154,8 @@ static int load_set(struct sqlite3 *raw, const char *sql, struct sha_set *out)
  * Filter is in-order so the sorted-set invariant survives. */
 static void filter_resident_present(struct nocturne_db *db,
                                     struct sha_set *set,
-                                    int transcode_on,
+                                    const struct sha_set *manifest,
+                                    int transcode_on, const char *iso,
                                     struct rotate_stats *out)
 {
     size_t write_idx = 0;
@@ -155,12 +164,17 @@ static void filter_resident_present(struct nocturne_db *db,
         char *path = library_files_resident_copy(db, sha, transcode_on);
         struct stat st;
         int present = (path && stat(path, &st) == 0 && S_ISREG(st.st_mode));
-        if (!present) {
-            fprintf(stderr,
-                "rotate: %s residency='resident' but file missing (%s); "
-                "will re-promote\n",
-                sha, path ? path : "(no path)");
-            out->respawned++;
+        const char *why = !present ? "file missing"
+            : transcode_on && library_files_transcode_shared(db, sha)
+                ? "file shared with another track" : NULL;
+        if (why) {
+            /* A row nobody wants will never be fixed by a promote: reset it. */
+            int wanted = set_contains(manifest, sha);
+            fprintf(stderr, "rotate: %s residency='resident' but %s (%s); %s\n",
+                    sha, why, path ? path : "(no path)",
+                    wanted ? "will re-promote" : "row reset to archive");
+            if (wanted) out->respawned++;
+            else library_files_forget_copy(db, sha, iso, out);
             free(sha);
             free(path);
             continue;
@@ -195,7 +209,8 @@ static int promote_prepare(struct nocturne_db *db, const char *library_root,
 static void promote_encode(struct promote_job *j, const struct transcode_cfg *tc)
 {
     if (j->p.already) return;
-    j->trc = transcode_audio(j->p.archive_path, j->p.transcode_path, tc, &j->lvl);
+    j->trc = transcode_audio_atomic(j->p.archive_path, j->p.transcode_path,
+                                    j->p.tmp_dir, j->p.sha, tc, &j->lvl);
 }
 
 /* Consumes `j`. Returns 0 (promoted), 1 (already applied) or -1. */
@@ -377,10 +392,31 @@ int rotate_run_ex(struct nocturne_db *db, const char *library_root,
         set_free(&manifest); set_free(&resident); return -1;
     }
 
+    /* Transcoding was switched off: the copies made while it was on are not
+     * originals, so move_one cannot take them back. Drop them all first; the
+     * wanted ones flow through the ADD loop as originals. */
+    if (!transcode_on) {
+        size_t keep = 0;
+        for (size_t i = 0; i < resident.n; i++) {
+            char *sha = resident.items[i];
+            if (library_files_has_transcode(db, sha) == 1 &&
+                library_files_demote(db, sha, iso_now, out) == 0) {
+                if (!set_contains(&manifest, sha)) {
+                    out->to_remove++;
+                    out->removed++;
+                }
+                free(sha);
+                continue;
+            }
+            resident.items[keep++] = sha;
+        }
+        resident.n = keep;
+    }
+
     /* Heal the residency set against the actual filesystem before diffing.
      * Anything DB-resident but missing on disk gets dropped here so the
      * ADD loop re-promotes it instead of skipping forever. */
-    filter_resident_present(db, &resident, transcode_on, out);
+    filter_resident_present(db, &resident, &manifest, transcode_on, iso_now, out);
 
     /* Transcodes whose archive source moved follow it to the new derived
      * path. Non-transcode mode has no derived path: tracks.path IS the

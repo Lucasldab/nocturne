@@ -258,10 +258,14 @@ static void test_promote_failed_encode(void)
     struct rotate_stats s = {0};
     struct library_files_promote p;
     library_files_promote_begin(l.db, l.root, SHA_A, &tc, &p, &s);
-    touch(&l, "resident/Art/Alb/01.opus", "partial");
-    int rc = library_files_promote_end(l.db, &p, &tc, -2, NULL, ISO, &s);
+    /* The source is not audio, so ffmpeg fails (or is not installed). */
+    int enc = transcode_audio_atomic(p.archive_path, p.transcode_path, p.tmp_dir,
+                                     p.sha, &tc, NULL);
+    expect(enc != 0, "promote: encoding garbage fails");
+    int rc = library_files_promote_end(l.db, &p, &tc, enc, NULL, ISO, &s);
     expect(rc == -1 && s.errors == 1, "promote: failed encode is an error");
-    expect(!exists(&l, "resident/Art/Alb/01.opus"), "promote: partial output removed");
+    expect(!exists(&l, "resident/Art/Alb/01.opus"), "promote: no partial output in resident/");
+    expect(!exists(&l, TRANSCODE_TMP_DIR "/" SHA_A ".opus"), "promote: no partial output left over");
     expect(text_is(&l, LOCATION, SHA_A, NULL), "promote: no row written");
 
     struct library_files_promote q;
@@ -285,6 +289,84 @@ static void test_demote(void)
     expect(exists(&l, "archive/Art/Alb/01.flac"), "demote: archive untouched");
     expect(text_is(&l, LOCATION, SHA_A, "archive"), "demote: row says archive");
     expect(text_is(&l, TPATH, SHA_A, NULL), "demote: transcode_path cleared");
+    lib_close(&l);
+}
+
+/* A file that cannot be unlinked: a directory in its place (works as root). */
+static void test_demote_unlink_fails(void)
+{
+    struct lib l; lib_open(&l);
+    touch(&l, "archive/Art/Alb/01.flac", "audio");
+    touch(&l, "resident/Art/Alb/01.opus/x", "");
+    seed_track(&l, SHA_A, "archive/Art/Alb/01.flac");
+    seed_transcode(&l, SHA_A, "resident/Art/Alb/01.opus");
+    struct rotate_stats s = {0};
+    int rc = library_files_demote(l.db, SHA_A, ISO, &s);
+    expect(rc == -1 && s.errors == 1, "demote: failed unlink is an error");
+    expect(text_is(&l, TPATH, SHA_A, "resident/Art/Alb/01.opus"),
+           "demote: failed unlink keeps the row for a retry");
+    lib_close(&l);
+}
+
+/* 01.flac and 01.mp3 both derive resident/.../01.opus. */
+static void test_same_stem(void)
+{
+    struct lib l; lib_open(&l);
+    touch(&l, "archive/Art/Alb/01.flac", "one");
+    touch(&l, "archive/Art/Alb/01.mp3", "two");
+    seed_track(&l, SHA_A, "archive/Art/Alb/01.flac");
+    seed_track(&l, SHA_B, "archive/Art/Alb/01.mp3");
+    struct transcode_cfg tc = { .enabled = true, .format = "opus", .bitrate_kbps = 128 };
+    struct rotate_stats s = {0};
+    struct library_files_promote a, b;
+    library_files_promote_begin(l.db, l.root, SHA_A, &tc, &a, &s);
+    library_files_promote_begin(l.db, l.root, SHA_B, &tc, &b, &s);
+    char want[512]; path_of(want, sizeof(want), &l, "resident/Art/Alb/01.opus");
+    expect(a.transcode_path && !strcmp(a.transcode_path, want), "same stem: lowest sha keeps the plain name");
+    path_of(want, sizeof(want), &l, "resident/Art/Alb/01.bbbbbbbb.opus");
+    expect(b.transcode_path && !strcmp(b.transcode_path, want), "same stem: the other gets its sha in the name");
+    library_files_promote_free(&a);
+    library_files_promote_free(&b);
+
+    /* The state older versions left behind: both rows on one file. */
+    touch(&l, "resident/Art/Alb/01.opus", "either");
+    seed_transcode(&l, SHA_A, "resident/Art/Alb/01.opus");
+    seed_transcode(&l, SHA_B, "resident/Art/Alb/01.opus");
+    expect(library_files_transcode_shared(l.db, SHA_A) && library_files_transcode_shared(l.db, SHA_B),
+           "same stem: a shared file is noticed");
+    library_files_promote_begin(l.db, l.root, SHA_A, &tc, &a, &s);
+    expect(!a.already, "same stem: a shared file is encoded again, not adopted");
+    library_files_promote_free(&a);
+    library_files_demote(l.db, SHA_B, ISO, &s);
+    expect(exists(&l, "resident/Art/Alb/01.opus"), "same stem: demote leaves the file the other row uses");
+    library_files_relocate(l.db, l.root, SHA_A, ISO, &s);
+    expect(s.relocated == 0 && s.errors == 0, "same stem: names are stable");
+
+    /* A row whose new name is another track's copy must not adopt it. */
+    sql(&l, "UPDATE residency_state SET transcode_path = replace(transcode_path, '01.opus', 'old.opus') "
+            "WHERE sha256='" SHA_A "'");
+    touch(&l, "resident/Art/Alb/old.opus", "a");
+    touch(&l, "resident/Art/Alb/01.opus", "b");
+    sql(&l, "UPDATE residency_state SET transcode_path = (SELECT replace(transcode_path, 'old.opus', '01.opus') "
+            "FROM residency_state WHERE sha256='" SHA_A "') WHERE sha256='" SHA_B "'");
+    library_files_relocate(l.db, l.root, SHA_A, ISO, &s);
+    expect(exists(&l, "resident/Art/Alb/old.opus") &&
+           text_is(&l, TPATH, SHA_A, "resident/Art/Alb/old.opus"),
+           "relocate: another track's copy is not adopted");
+    lib_close(&l);
+}
+
+/* Turning transcoding on: the sweep must know the originals in resident/. */
+static void test_orphan_sweep_keeps_originals(void)
+{
+    struct lib l; lib_open(&l);
+    touch(&l, "resident/Art/Alb/01.m4a", "original");
+    touch(&l, "resident/Art/Alb/02.opus", "leftover");
+    seed_track(&l, SHA_A, "resident/Art/Alb/01.m4a");
+    struct rotate_stats s = {0};
+    library_files_tidy(l.db, l.root, 1, &s);
+    expect(exists(&l, "resident/Art/Alb/01.m4a"), "tidy: an original in resident/ is never an orphan");
+    expect(!exists(&l, "resident/Art/Alb/02.opus") && s.orphans_removed == 1, "tidy: real orphans still go");
     lib_close(&l);
 }
 
@@ -397,6 +479,21 @@ static void test_remove_track(void)
     lib_close(&l);
 }
 
+static void test_remove_track_unlink_fails(void)
+{
+    struct lib l; lib_open(&l);
+    touch(&l, "archive/Art/Alb/01.flac/x", "");
+    touch(&l, "resident/Art/Alb/01.opus", "enc");
+    seed_track(&l, SHA_A, "archive/Art/Alb/01.flac");
+    seed_transcode(&l, SHA_A, "resident/Art/Alb/01.opus");
+    struct action_stats a = {0};
+    g_forget_calls = 0;
+    int rc = library_files_remove_track(l.db, SHA_A, forget_ok, NULL, &a);
+    expect(rc == -1 && a.errors == 1 && g_forget_calls == 0,
+           "remove: a file that stays is not forgotten");
+    lib_close(&l);
+}
+
 static void test_remove_track_resident_twin(void)
 {
     /* Without transcoding a promoted sibling lives in resident/: the archive
@@ -421,9 +518,13 @@ int main(int argc, char **argv)
     test_promote();
     test_promote_failed_encode();
     test_demote();
+    test_demote_unlink_fails();
+    test_same_stem();
+    test_orphan_sweep_keeps_originals();
     test_relocate();
     test_tidy();
     test_remove_track();
+    test_remove_track_unlink_fails();
     test_remove_track_resident_twin();
     return test_finish("test_library_files");
 }

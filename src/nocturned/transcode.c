@@ -31,10 +31,12 @@
 #include "loudness.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -166,4 +168,44 @@ int transcode_audio(const char *src, const char *dst,
     /* Stopped/continued shouldn't happen with default waitpid flags. */
     fprintf(stderr, "transcode: ffmpeg ended with unexpected status 0x%x\n", status);
     return -2;
+}
+
+int transcode_audio_atomic(const char *src, const char *dst,
+                           const char *tmp_dir, const char *key,
+                           const struct transcode_cfg *cfg,
+                           struct transcode_result *result)
+{
+    if (result) {
+        result->gain_db = NAN;
+        result->source_lufs = NAN;
+    }
+    if (!dst || !tmp_dir || !key) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (mkdir(tmp_dir, 0755) != 0 && errno != EEXIST) {
+        fprintf(stderr, "transcode: mkdir %s: %s\n", tmp_dir, strerror(errno));
+        return -1;
+    }
+    /* ffmpeg picks the container from the extension, so it must match dst. */
+    const char *base = strrchr(dst, '/');
+    const char *ext = strrchr(base ? base : dst, '.');
+    char *tmp = NULL;
+    if (asprintf(&tmp, "%s/%s%s", tmp_dir, key, ext ? ext : "") < 0) return -1;
+
+    int rc = transcode_audio(src, tmp, cfg, result);
+    if (rc == 0) {
+        /* On disk before it gets its final name, so a power cut cannot leave
+         * an empty file there either. */
+        int fd = open(tmp, O_RDONLY | O_CLOEXEC);
+        if (fd < 0 || fsync(fd) != 0 || rename(tmp, dst) != 0) {
+            fprintf(stderr, "transcode: replace %s failed: %s\n",
+                    dst, strerror(errno));
+            rc = -1;
+        }
+        if (fd >= 0) close(fd);
+    }
+    if (rc != 0) unlink(tmp);
+    free(tmp);
+    return rc;
 }

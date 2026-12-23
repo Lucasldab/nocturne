@@ -957,7 +957,7 @@ int main(int argc, char **argv)
         char ad[1024]; snprintf(ad, sizeof(ad), "%s/archive/Art/Alb", lib);
         mkdir_p(ad);
         /* 6 ordinary tracks, one that fails to encode, and two sources that
-         * share a transcode path (d.flac / d.mp3 -> d.opus). */
+         * differ only in extension (d.flac / d.mp3). */
         const char *names[] = { "t1.flac", "t2.flac", "t3.flac", "t4.flac",
                                 "t5.flac", "t6.flac", "fail.flac",
                                 "d.flac", "d.mp3" };
@@ -978,9 +978,11 @@ int main(int argc, char **argv)
         int rc = rotate_run_ex(db, lib, &tc, &s);
         expect(rc == 0, "test18: rc=0");
         expect(s.to_add == 9, "test18: to_add=9");
-        expect(s.added == 7, "test18: 6 tracks + first of the shared path added");
-        expect(s.already_applied == 1,
-               "test18: second source of a shared path adopts the first's output");
+        expect(s.added == 8, "test18: 6 tracks + both same-named sources added");
+        char *dx = get_transcode_path(db, shas[7]), *dy = get_transcode_path(db, shas[8]);
+        expect(dx && dy && strcmp(dx, dy) != 0,
+               "test18: same-named sources get a copy each");
+        free(dx); free(dy);
         expect(s.errors == 1, "test18: the failing encode is the only error");
 
         int resident_ok = 1;
@@ -1000,12 +1002,12 @@ int main(int argc, char **argv)
                "test18: failed encode stays archive, partial output removed");
         free(floc);
 
-        /* ffmpeg ran once per distinct output: 6 + fail + d.opus. */
+        /* ffmpeg ran once per track: 6 + fail + d.flac + d.mp3. */
         char calls[600]; snprintf(calls, sizeof(calls), "%s/calls", logd);
         int ncalls = 0;
         FILE *cf = fopen(calls, "r");
         if (cf) { char line[2048]; while (fgets(line, sizeof(line), cf)) ncalls++; fclose(cf); }
-        expect(ncalls == 8, "test18: one ffmpeg run per distinct output path");
+        expect(ncalls == 9, "test18: one ffmpeg run per track");
 
         int peak = 0;
         char peaks[600]; snprintf(peaks, sizeof(peaks), "%s/peaks", logd);
@@ -1017,6 +1019,67 @@ int main(int argc, char **argv)
             expect(peak >= 2, "test18: encodes overlap");
 
         if (saved_path) { setenv("PATH", saved_path, 1); free(saved_path); }
+        db_close(db);
+        rm_rf(tmp); free(tmp);
+    }
+
+    /* --- Test 19: transcoding turned off --- */
+    {
+        char *tmp = make_tmpdir("tc-off");
+        char lib[512]; snprintf(lib, sizeof(lib), "%s/lib", tmp);
+        char dbp[512]; snprintf(dbp, sizeof(dbp), "%s/db", tmp);
+        mkdir_p(lib);
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        char shas[2][65];
+        seed_archive_library(db, lib, 2, shas);
+        exec_sql(db, "DELETE FROM residency_state");
+        char x[2][1200];
+        for (int i = 0; i < 2; i++) {
+            char d[1024]; snprintf(d, sizeof(d), "%s/resident/A%d", lib, i);
+            mkdir_p(d);
+            snprintf(x[i], sizeof(x[i]), "%s/%d.opus", d, i);
+            write_dummy(x[i], "opus");
+            seed_residency_transcode(db, shas[i], x[i]);
+        }
+        seed_manifest(db, shas[0], 1024);
+
+        struct rotate_stats s = {0};
+        int rc = rotate_run(db, lib, &s);
+        expect(rc == 0 && s.errors == 0, "test19: rc=0, errors=0");
+        expect(!file_exists(x[0]) && !file_exists(x[1]), "test19: old transcodes removed");
+        char *p0 = get_track_path(db, shas[0]), *p1 = get_track_path(db, shas[1]);
+        expect(p0 && strstr(p0, "/resident/") && file_exists(p0),
+               "test19: wanted track is resident as the original");
+        expect(p1 && strstr(p1, "/archive/") && file_exists(p1),
+               "test19: unwanted track is back in the archive");
+        char *t0 = get_transcode_path(db, shas[0]);
+        expect(!t0, "test19: transcode columns cleared");
+        free(p0); free(p1); free(t0);
+        db_close(db);
+        rm_rf(tmp); free(tmp);
+    }
+
+    /* --- Test 20: resident row, file gone, no longer in the manifest --- */
+    {
+        char *tmp = make_tmpdir("gone");
+        char lib[512]; snprintf(lib, sizeof(lib), "%s/lib", tmp);
+        char dbp[512]; snprintf(dbp, sizeof(dbp), "%s/db", tmp);
+        mkdir_p(lib);
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        char shas[2][65];
+        seed_archive_library(db, lib, 2, shas);
+        exec_sql(db, "DELETE FROM residency_state");
+        char x[1200]; snprintf(x, sizeof(x), "%s/resident/A0/0.opus", lib);
+        seed_residency_transcode(db, shas[0], x);
+
+        struct transcode_cfg tc = { .enabled = true, .format = "opus",
+                                    .bitrate_kbps = 128 };
+        struct rotate_stats s = {0};
+        int rc = rotate_run_ex(db, lib, &tc, &s);
+        char *loc = get_residency_loc(db, shas[0]);
+        expect(rc == 0 && s.respawned == 0 && loc && !strcmp(loc, "archive"),
+               "test20: stale resident row is reset");
+        free(loc);
         db_close(db);
         rm_rf(tmp); free(tmp);
     }

@@ -43,4 +43,18 @@ int transcode_audio(const char *src, const char *dst,
                     const struct transcode_cfg *cfg,
                     struct transcode_result *result);
 
+/* transcode_audio, but `dst` only ever appears complete: the encode goes to
+ * <tmp_dir>/<key><ext of dst> and is renamed over `dst` once ffmpeg is done.
+ * An interrupted run therefore never leaves a cut-off file that a later run
+ * would take for a finished copy. `tmp_dir` is created if missing and must be
+ * on dst's filesystem, outside the synced resident/ tree; a dot-directory in
+ * the library root keeps it out of scans too. Same return values. */
+int transcode_audio_atomic(const char *src, const char *dst,
+                           const char *tmp_dir, const char *key,
+                           const struct transcode_cfg *cfg,
+                           struct transcode_result *result);
+
+/* Name of that directory under the library root. */
+#define TRANSCODE_TMP_DIR ".transcode-tmp"
+
 #endif /* NOCTURNE_NOCTURNED_TRANSCODE_H */

@@ -387,7 +387,11 @@ struct watch_state {
     int tfd;     /* timerfd (periodic rescan) */
     int periodic_mode;
     const char *writer_pidfile;  /* single-writer DB lock; NULL = don't lock */
+    struct debounce_queue busy;  /* dirs whose scan found the lock taken */
 };
+
+/* A cycle can hold the lock for minutes while it encodes. */
+#define BUSY_RETRY_MS 5000
 
 /* Take the single-writer DB lock for the duration of one scan.
  *
@@ -399,9 +403,8 @@ struct watch_state {
  * commands run against a live watcher.
  *
  * Returns NULL when locking is disabled (tests) or the lock is busy; the
- * caller skips that scan. Skipping is safe: an inotify drain will fire again
- * on the next event and the periodic full scan reconciles whatever was
- * missed, which is the same path that covers a watcher restart.
+ * caller skips that scan. A subtree scan is queued again; a periodic one
+ * comes round by itself.
  */
 static struct nocturne_lock *writer_lock_acquire(struct watch_state *st, const char *what)
 {
@@ -420,7 +423,11 @@ static void on_drain(const char *dir, void *ud)
     struct nocturne_lock *wl = NULL;
     if (st->writer_pidfile) {
         wl = writer_lock_acquire(st, "subtree scan");
-        if (!wl) return;   /* contended — next event or periodic scan covers it */
+        if (!wl) {
+            /* Not into st->dq: it is being drained right now. */
+            dq_push(&st->busy, dir, watch_now_ms_monotonic());
+            return;
+        }
     }
     struct scan_stats stats = {0};
     int rc = scan_run_subtree(st->db, st->library_root, dir, &stats);
@@ -428,6 +435,27 @@ static void on_drain(const char *dir, void *ud)
              dir, stats.files_seen, stats.files_added, stats.files_updated,
              stats.files_removed, stats.files_skipped_unchanged, rc);
     if (wl) lock_release(wl);
+}
+
+/* Watch `dir` and everything below it; when the kernel is out of watches,
+ * fall back to periodic full scans. */
+static void watch_subtree(struct watch_state *st, const char *dir, int rescan_sec)
+{
+    int enospc = 0;
+    add_watches_recursive(st->ifd, &st->wdm, dir, &enospc);
+    if (!enospc || st->periodic_mode) return;
+    log_line("ENOSPC adding watch for %s; switching to periodic rescan", dir);
+    st->periodic_mode = 1;
+    struct itimerspec its = {0};
+    its.it_value.tv_sec = rescan_sec;
+    its.it_interval.tv_sec = rescan_sec;
+    timerfd_settime(st->tfd, 0, &its, NULL);
+}
+
+static void requeue(const char *dir, void *ud)
+{
+    struct watch_state *st = (struct watch_state *) ud;
+    dq_push(&st->dq, dir, watch_now_ms_monotonic());
 }
 
 int watch_run(struct nocturne_db *db, const char *library_root,
@@ -456,6 +484,7 @@ int watch_run(struct nocturne_db *db, const char *library_root,
     st.library_root = library_root;
     wdm_init(&st.wdm);
     dq_init(&st.dq, opts->debounce_ms);
+    dq_init(&st.busy, BUSY_RETRY_MS);
 
     st.ifd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (st.ifd < 0) {
@@ -529,6 +558,8 @@ int watch_run(struct nocturne_db *db, const char *library_root,
     while (!graceful && !hard_error) {
         long long now = watch_now_ms_monotonic();
         long long next = dq_next_deadline_ms(&st.dq);
+        long long next_busy = dq_next_deadline_ms(&st.busy);
+        if (next_busy < next) next = next_busy;
         int timeout_ms = -1;
         if (next != LLONG_MAX) {
             long long delta = next - now;
@@ -576,6 +607,13 @@ int watch_run(struct nocturne_db *db, const char *library_root,
                     char *p = ibuf;
                     while (p < ibuf + got) {
                         struct inotify_event *iev = (struct inotify_event *) p;
+                        if (iev->mask & IN_Q_OVERFLOW) {
+                            /* The kernel dropped events, for files and for new
+                             * directories alike: look at everything again. */
+                            log_line("inotify queue overflow; rescanning the library");
+                            watch_subtree(&st, library_root, opts->periodic_rescan_sec);
+                            dq_push(&st.dq, library_root, watch_now_ms_monotonic());
+                        }
                         const char *dir = wdm_get(&st.wdm, iev->wd);
                         if (dir) {
                             if ((iev->mask & (IN_DELETE_SELF | IN_MOVE_SELF)) &&
@@ -584,25 +622,18 @@ int watch_run(struct nocturne_db *db, const char *library_root,
                                 hard_error = 1;
                                 break;
                             }
-                            /* Newly created directory inside a watched dir → add a watch
-                             * before we leave this loop iteration so we don't miss
-                             * grandchild events. */
-                            if ((iev->mask & IN_CREATE) && (iev->mask & IN_ISDIR) && iev->len > 0) {
+                            /* Directory created in or moved into a watched dir → add
+                             * watches before we leave this loop iteration so we don't
+                             * miss grandchild events. After a rename inside the
+                             * library the kernel hands out the same descriptors, so
+                             * this also corrects the paths we have for them. */
+                            if ((iev->mask & (IN_CREATE | IN_MOVED_TO)) &&
+                                (iev->mask & IN_ISDIR) && iev->len > 0 &&
+                                iev->name[0] != '.') {
                                 char child[4096];
                                 if (snprintf(child, sizeof(child), "%s/%s",
                                              dir, iev->name) < (int) sizeof(child)) {
-                                    int sub_enospc = 0;
-                                    add_watches_recursive(st.ifd, &st.wdm,
-                                                          child, &sub_enospc);
-                                    if (sub_enospc && !st.periodic_mode) {
-                                        log_line("ENOSPC adding watch for %s; "
-                                                 "switching to periodic rescan", child);
-                                        st.periodic_mode = 1;
-                                        struct itimerspec its = {0};
-                                        its.it_value.tv_sec = opts->periodic_rescan_sec;
-                                        its.it_interval.tv_sec = opts->periodic_rescan_sec;
-                                        timerfd_settime(st.tfd, 0, &its, NULL);
-                                    }
+                                    watch_subtree(&st, child, opts->periodic_rescan_sec);
                                 }
                             }
                             /* Watch was removed (rmdir on a tracked dir). */
@@ -619,6 +650,9 @@ int watch_run(struct nocturne_db *db, const char *library_root,
             }
         }
 
+        /* Directories that found the lock busy get their next try now. */
+        dq_drain_due(&st.busy, watch_now_ms_monotonic(), requeue, &st);
+
         /* Drain debounced events. */
         dq_drain_due(&st.dq, watch_now_ms_monotonic(), on_drain, &st);
     }
@@ -629,6 +663,7 @@ int watch_run(struct nocturne_db *db, const char *library_root,
     close(st.ifd);
     wdm_free(&st.wdm);
     dq_free(&st.dq);
+    dq_free(&st.busy);
 
     if (hard_error) return -1;
     return 0;

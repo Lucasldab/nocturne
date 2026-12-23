@@ -17,4 +17,10 @@ const char *paths_genres_file(void); /* genres.tsv beside config.toml; see genre
  * error with errno set. `mode` is applied to created components. */
 int paths_mkdir_p(const char *dir, mode_t mode);
 
+/* `dir` as the scanner spells it: symlinks resolved, no trailing slash. Stored
+ * track paths start with exactly this, and rotate matches them by prefix. A
+ * folder that is not there (yet) only loses its trailing slashes. Caller
+ * frees; NULL on OOM. */
+char *paths_real_dir(const char *dir);
+
 #endif /* NOCTURNE_NOCTURNED_PATHS_H */

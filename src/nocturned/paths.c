@@ -123,3 +123,13 @@ int paths_mkdir_p(const char *dir, mode_t mode)
     }
     return 0;
 }
+
+char *paths_real_dir(const char *dir)
+{
+    if (!dir) return NULL;
+    char *real = realpath(dir, NULL);
+    if (real) return real;
+    size_t n = strlen(dir);
+    while (n > 1 && dir[n - 1] == '/') n--;
+    return strndup(dir, n);
+}

@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "config.h"
@@ -147,6 +148,25 @@ int main(int argc, char **argv)
         expect(config_load(path, &c) == -1, "level_lufs = +18 (sign typo) rejected");
         config_free(&c);
         unlink(path); free(path);
+    }
+
+    /* 8. The library path is stored as the scanner spells it. */
+    {
+        char dir[] = "/tmp/nocturne-cfg-XXXXXX";
+        expect(mkdtemp(dir) != NULL, "library path: temp dir");
+        char real[128], lnk[128], text[256];
+        snprintf(real, sizeof(real), "%s/real", dir);
+        snprintf(lnk, sizeof(lnk), "%s/link", dir);
+        mkdir(real, 0755);
+        expect(symlink(real, lnk) == 0, "library path: symlink");
+        snprintf(text, sizeof(text), "[library]\npath = \"%s/\"\n", lnk);
+        char *path = write_tmp(text);
+        struct nocturne_config c;
+        expect(config_load(path, &c) == 0 && !strcmp(c.library_root, real),
+               "library path: symlink and trailing slash resolved");
+        config_free(&c);
+        unlink(path); free(path);
+        unlink(lnk); rmdir(real); rmdir(dir);
     }
 
     return test_finish(__FILE__);

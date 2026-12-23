@@ -59,13 +59,13 @@ void cli_print_usage(FILE *f)
         "  discover          Pick this week's Weekly Discovery tracks; resolver\n"
         "                    promotes them via the [buckets.weekly_discovery]\n"
         "                    bucket on the next cycle. Idempotent per Monday.\n"
-        "  unsync <sha|id>   \"Unpin and unload\" — clear pin, force-demote.\n"
-        "                    Pass --album to target an album_id instead. Files\n"
-        "                    in archive/ untouched; reversible by re-pinning.\n"
-        "  delete <sha|id>   \"Didn't like it\" — DESTRUCTIVE: rm archive +\n"
+        "  unsync <sha>      \"Unpin and unload\" — clear pin, force-demote.\n"
+        "                    Files in archive/ untouched; reversible by\n"
+        "                    re-pinning. <sha>: 8+ characters of the track id.\n"
+        "  delete <sha>      \"Didn't like it\" — DESTRUCTIVE: rm archive +\n"
         "                    resident files, blacklist sha (refused on future\n"
-        "                    re-imports), DELETE tracks row + cascades. Pass\n"
-        "                    --album for album-level. --yes skips confirmation.\n"
+        "                    re-imports), DELETE tracks row + cascades.\n"
+        "                    --yes skips confirmation. One track at a time.\n"
         "  download [--meta-dir <path>]\n"
         "                    Process phone-initiated download requests from\n"
         "                    downloads-phone-*.jsonl by shelling out to\n"
@@ -250,7 +250,7 @@ enum nocturned_subcommand cli_parse(int argc, char **argv, struct cli_args *out)
         if (optind < argc) out->transcode_dst = argv[optind++];
     }
 
-    /* `unsync` / `delete` take one positional: sha256 or album_id. */
+    /* `unsync` / `delete` take one positional: a sha256 or a prefix of it. */
     if ((sub == CMD_UNSYNC || sub == CMD_DELETE) && optind < argc) {
         out->action_target = argv[optind++];
     }
@@ -273,8 +273,17 @@ enum nocturned_subcommand cli_parse(int argc, char **argv, struct cli_args *out)
  */
 int cli_resolve_library(struct cli_args *args)
 {
+    static char *owned = NULL;
     if (!args) return 0;
-    if (args->library_path && *args->library_path) return 1;
+    if (args->library_path && *args->library_path) {
+        if (args->library_path == owned) return 1;
+        /* Same spelling as config_load gives rotate; see paths_real_dir. */
+        char *real = paths_real_dir(args->library_path);
+        if (!real) return 0;
+        free(owned);
+        args->library_path = owned = real;
+        return 1;
+    }
 
     struct nocturne_config cfg;
     const char *cfg_path = args->config_path ? args->config_path
@@ -283,8 +292,10 @@ int cli_resolve_library(struct cli_args *args)
         config_free(&cfg);
         return 0;
     }
-    if (cfg.library_root && *cfg.library_root)
-        args->library_path = strdup(cfg.library_root);
+    if (cfg.library_root && *cfg.library_root) {
+        free(owned);
+        args->library_path = owned = strdup(cfg.library_root);
+    }
     config_free(&cfg);
     return args->library_path && *args->library_path;
 }

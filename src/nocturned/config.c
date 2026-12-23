@@ -18,6 +18,7 @@
 #define _GNU_SOURCE
 
 #include "config.h"
+#include "paths.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -225,9 +226,11 @@ static int apply_kv(struct nocturne_config *c,
 
     if (!strcmp(section, "library")) {
         if (!strcmp(key, "path")) {
-            free(c->library_root);
-            c->library_root = as_str;
             if (!as_str) goto fail;
+            free(c->library_root);
+            c->library_root = paths_real_dir(as_str);
+            if (!c->library_root) goto fail;
+            free(as_str);
             return 0;
         }
     } else if (!strcmp(section, "sync_meta")) {

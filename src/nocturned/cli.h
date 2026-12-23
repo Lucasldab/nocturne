@@ -63,9 +63,9 @@ struct cli_args {
     const char *transcode_format;       /* opus|aac; NULL → config */
     int transcode_bitrate_kbps;         /* 0 → config */
 
-    /* `unsync` / `delete` positional: sha256 (full hex) or album_id (--album). */
+    /* `unsync` / `delete` positional: sha256, or a unique prefix of it. */
     const char *action_target;
-    int action_is_album;                /* --album flag */
+    int action_is_album;                /* --album: refused, see actions.c */
     int action_yes;                     /* --yes (skip delete confirm prompt) */
 };
 

@@ -5,6 +5,8 @@ import io.nocturne.phone.data.db.dao.DownloadDao
 import io.nocturne.phone.data.db.entity.DownloadEntity
 import io.nocturne.phone.data.prefs.SyncPrefs
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Drains pending [DownloadEntity] rows to `downloads-phone-<deviceid>.jsonl`
@@ -21,7 +23,12 @@ class DownloadsWriter(
     private val syncPrefs: SyncPrefs,
     private val fileWriter: JsonlFileWriter,
 ) {
-    suspend fun drain(): Int {
+    // Service start and a submit can drain at once; each row goes out once.
+    private val mutex = Mutex()
+
+    suspend fun drain(): Int = mutex.withLock { drainPending() }
+
+    private suspend fun drainPending(): Int {
         val treeUriStr = syncPrefs.metaTreeUri.first() ?: return 0
         val treeUri = treeUriStr.toUri()
         val deviceId = syncPrefs.deviceId()

@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.ListenableFuture
@@ -86,6 +87,9 @@ class PlaybackService : MediaSessionService() {
         val trackDao = container.db.trackDao()
 
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(UnstableContentDataSource.Factory(contentResolver)),
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -122,6 +126,11 @@ class PlaybackService : MediaSessionService() {
             private var skippedCount = 0
             private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
             private val toastWindowMs = 5_000L
+            private val missingGuard = MissingFileGuard()
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) missingGuard.onPlayable()
+            }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val item = player.currentMediaItem
@@ -151,6 +160,14 @@ class PlaybackService : MediaSessionService() {
                 // missing file.
                 val queueSize = player.mediaItemCount
                 val canRecover = queueSize > 1
+                if (canRecover && !missingGuard.shouldSkip(queueSize)) {
+                    mainHandler.post {
+                        val toast = "Stopped: none of the $queueSize queued songs could be read."
+                        android.widget.Toast.makeText(applicationContext, toast, android.widget.Toast.LENGTH_LONG).show()
+                        skippedCount = 0
+                    }
+                    return
+                }
                 mainHandler.post {
                     if (canRecover) {
                         try {
@@ -213,7 +230,6 @@ class PlaybackService : MediaSessionService() {
                 // the NEW track's metadata with the OLD track's title/artist
                 // — visible as the queue row showing the past song's name.
                 val capturedMediaId = player.currentMediaItem?.mediaId ?: return
-                val capturedIndex = player.currentMediaItemIndex
                 val raw = metadata.artworkData
                 serviceScope.launch {
                     val finalBytes: ByteArray? = if (raw != null) {
@@ -245,7 +261,10 @@ class PlaybackService : MediaSessionService() {
                                     .build(),
                             )
                             .build()
-                        player.replaceMediaItem(capturedIndex, updated)
+                        // Index read now, not at listener entry: the queue may
+                        // have been reordered meanwhile, and a stale index would
+                        // overwrite another song with a copy of this one.
+                        player.replaceMediaItem(player.currentMediaItemIndex, updated)
                     }
                 }
             }
@@ -296,13 +315,14 @@ class PlaybackService : MediaSessionService() {
         val statsWriter = container.statsWriter
         player.addListener(StatsListener(player, statsWriter, serviceScope))
 
-        // Drain any pending pin/like events on service start.
+        // Drain any pending pin/like/download events on service start.
         // The serviceScope (FGS) hosts the drain so it survives Doze; if metaTreeUri
         // is not yet provisioned (first run), drain returns 0 and the rows stay
         // unsynced for the next attempt.
         serviceScope.launch {
             container.pinsWriter.drain()
             container.likesWriter.drain()
+            runCatching { container.downloadsWriter.drain() }
         }
 
         // Consume the debounced channel and write to DataStore on the IO dispatcher.

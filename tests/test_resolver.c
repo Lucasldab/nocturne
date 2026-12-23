@@ -145,7 +145,8 @@ int main(int argc, char **argv)
             char sql[256];
             snprintf(sql, sizeof(sql),
                 "INSERT INTO plays (sha256, played_at, is_skip, src) VALUES "
-                "('multi', '2026-04-26T0%d:00:00Z', 0, 'phone-LK4F')", i % 10);
+                "('multi', strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ', 'now', '-%d hours'), "
+                "0, 'phone-LK4F')", i + 1);
             exec_sql(db, sql);
         }
         struct nocturne_config cfg; config_default(&cfg);
@@ -532,6 +533,79 @@ int main(int argc, char **argv)
         strptime("2026-12-20", "%Y-%m-%d", &sun); timegm(&sun);
         expect(resolver_week_seed(&mon) == resolver_week_seed(&sun),
                "explore: the seed holds for the whole ISO week");
+    }
+
+    /* 18. window_days limits the play buckets. It never did: strftime gives
+     *     TEXT, which SQLite sorts after every number. */
+    {
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        insert_track(db, "now", "/tmp/now.mp3", 1024, "2026-01-01T00:00:00Z");
+        insert_track(db, "old", "/tmp/old.mp3", 1024, "2026-01-01T00:00:00Z");
+        for (int i = 0; i < 12; i++) {
+            exec_sql(db, "INSERT INTO plays (sha256, played_at, is_skip, src) VALUES "
+                "('now', strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day'), 0, 'phone-X'),"
+                "('old', strftime('%Y-%m-%dT%H:%M:%SZ','now','-200 days'), 0, 'phone-X')");
+        }
+        struct nocturne_config cfg; config_default(&cfg);
+        for (int windowed = 1; windowed >= 0; windowed--) {
+            if (!windowed)
+                for (size_t i = 0; i < cfg.buckets_n; i++) cfg.buckets[i].window_days = 0;
+            struct manifest m;
+            resolver_run(db, &cfg, &m);
+            int o = resident_index(&m, "old"), n = resident_index(&m, "now");
+            expect(n >= 0 && bucket_in_track(&m.resident[n], "top_played") &&
+                   bucket_in_track(&m.resident[n], "recent_plays"),
+                   "window: a track played yesterday is in both play buckets");
+            int in = o >= 0 && (bucket_in_track(&m.resident[o], "top_played") ||
+                                bucket_in_track(&m.resident[o], "recent_plays"));
+            expect(in == !windowed, windowed
+                   ? "window: a track last played 200 days ago is in neither"
+                   : "window: window_days = 0 still means all time");
+            manifest_free(&m);
+        }
+        config_free(&cfg);
+        db_close(db); unlink(dbp); free(dbp);
+    }
+
+    /* 19. With transcoding, the cap counts what lands on the phone. */
+    {
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        insert_track(db, "a", "/tmp/a.flac", 1000, "2026-01-01T00:00:00Z");
+        insert_track(db, "b", "/tmp/b.flac", 2000, "2026-01-01T00:00:00Z");
+        exec_sql(db, "INSERT INTO residency_state (sha256, location, updated_at, "
+                     "transcode_path, transcode_size_bytes) VALUES ('a', 'resident', '', '/x', 200)");
+        struct nocturne_config cfg; config_default(&cfg);
+        struct manifest m;
+        resolver_run(db, &cfg, &m);
+        expect(m.used_bytes == 3000, "cap: archive sizes without transcoding");
+        manifest_free(&m);
+        cfg.transcode_enabled = 1;
+        resolver_run(db, &cfg, &m);
+        expect(m.used_bytes == 200 + 400, "cap: real transcode size, or the average ratio");
+        manifest_free(&m); config_free(&cfg);
+        db_close(db); unlink(dbp); free(dbp);
+    }
+
+    /* 20. A bucket without a source is ignored; a DB error fails the run
+     *     instead of giving a smaller manifest. */
+    {
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        insert_track(db, "a", "/tmp/a.flac", 1000, "2026-01-01T00:00:00Z");
+        struct nocturne_config cfg; config_default(&cfg);
+        free(cfg.buckets[0].source);
+        cfg.buckets[0].source = NULL;
+        struct manifest m;
+        expect(resolver_run(db, &cfg, &m) == 0, "no source: bucket ignored, no crash");
+        manifest_free(&m);
+        config_free(&cfg);
+        config_default(&cfg);
+        exec_sql(db, "DROP TABLE unsync_overrides");
+        expect(resolver_run(db, &cfg, &m) == -1, "db error: resolve fails");
+        config_free(&cfg);
+        db_close(db); unlink(dbp); free(dbp);
     }
 
     return test_finish(__FILE__);

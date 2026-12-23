@@ -21,6 +21,7 @@
 
 #include "discover.h"
 #include "db.h"
+#include "sync_eligible.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -228,6 +229,9 @@ static void ac_free(struct album_counter *a)
     a->n = a->cap = 0;
 }
 
+/* The pools below hold only tracks that may be on the phone: the resolver
+ * leaves the others out anyway, so picking one wastes its slot. */
+
 /* === SQL ================================================================= */
 
 static const char *SQL_NEVER_PLAYED =
@@ -235,6 +239,7 @@ static const char *SQL_NEVER_PLAYED =
     "FROM tracks t "
     "WHERE NOT EXISTS (SELECT 1 FROM plays p "
     "                  WHERE p.sha256 = t.sha256 AND p.src LIKE 'phone-%') "
+    "  AND" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY t.sha256 ASC";
 
 static const char *SQL_AGED_OUT =
@@ -246,6 +251,7 @@ static const char *SQL_AGED_OUT =
     "  GROUP BY sha256 "
     ") p ON p.sha256 = t.sha256 "
     "WHERE julianday('now') - julianday(p.last_play) > 120 "
+    "  AND" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY p.last_play ASC";
 
 /* Adjacent-to-loved: tracks whose album_artist matches a pinned track's
@@ -259,11 +265,13 @@ static const char *SQL_ADJACENT_TO_LOVED =
     ") "
     "AND NOT EXISTS (SELECT 1 FROM plays p "
     "                WHERE p.sha256 = t.sha256 AND p.src LIKE 'phone-%') "
+    "AND" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY t.sha256 ASC";
 
 static const char *SQL_RANDOM_FILL =
     "SELECT t.sha256, t.album, t.size_bytes "
     "FROM tracks t "
+    "WHERE" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY t.sha256 ASC";
 
 /* === picker ============================================================== */
@@ -326,7 +334,8 @@ static int load_pool(struct sqlite3 *raw, const char *sql, const char *reason,
 {
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(raw, sql, -1, &st, NULL) != SQLITE_OK) return -1;
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         const unsigned char *sha = sqlite3_column_text(st, 0);
         const unsigned char *album = sqlite3_column_text(st, 1);
         long long sz = sqlite3_column_int64(st, 2);
@@ -335,7 +344,20 @@ static int load_pool(struct sqlite3 *raw, const char *sql, const char *reason,
         cb_push(out, (const char *) sha, (const char *) album, sz, reason);
     }
     sqlite3_finalize(st);
-    return 0;
+    return rc == SQLITE_DONE ? 0 : -1;
+}
+
+/* Number of picks stored for `week_start`, -1 on a DB error. */
+static long long picks_for_week(struct sqlite3 *raw, const char *week_start)
+{
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(raw,
+            "SELECT COUNT(*) FROM weekly_discovery_picks WHERE week_start = ?",
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_text(st, 1, week_start, -1, SQLITE_TRANSIENT);
+    long long n = sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int64(st, 0) : -1;
+    sqlite3_finalize(st);
+    return n;
 }
 
 int discover_run(struct nocturne_db *db, int count,
@@ -351,6 +373,16 @@ int discover_run(struct nocturne_db *db, int count,
 
     char iso_now[40];
     iso_now_buf(iso_now);
+
+    /* Picking again would add tracks instead of repeating the picks: what was
+     * played, pinned or added since the first run changes the pools. */
+    long long have = picks_for_week(raw, out->week_start);
+    if (have < 0) return -1;
+    if (have > 0) {
+        out->total_picked = have;
+        out->already_picked = 1;
+        return 0;
+    }
 
     /* Quotas per reason (rounded so they sum to count for default 20). */
     int quota_never  = (count * 50 + 99) / 100;   /* 10 of 20 */
@@ -386,9 +418,10 @@ int discover_run(struct nocturne_db *db, int count,
     }
     out->total_picked = (long long) picks.n;
 
-    /* Persist. INSERT OR IGNORE to make re-running same week a no-op. */
+    /* Persist. */
     if (db_begin(db) != 0) { cb_free(&picks); set_free(&picked); ac_free(&albums); goto fail; }
 
+    int failed = 0;
     sqlite3_stmt *ins = NULL;
     sqlite3_prepare_v2(raw,
         "INSERT OR IGNORE INTO weekly_discovery_picks "
@@ -399,12 +432,14 @@ int discover_run(struct nocturne_db *db, int count,
         sqlite3_bind_text(ins, 2, out->week_start, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(ins, 3, picks.items[i].reason, -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(ins, 4, iso_now, -1, SQLITE_TRANSIENT);
-        sqlite3_step(ins);
+        if (sqlite3_step(ins) != SQLITE_DONE) failed = 1;
         sqlite3_reset(ins);
     }
     sqlite3_finalize(ins);
 
-    if (db_commit(db) != 0) { cb_free(&picks); set_free(&picked); ac_free(&albums); goto fail; }
+    /* A week that has picks is never topped up, so it is all or nothing. */
+    if (failed) db_rollback(db);
+    if (failed || db_commit(db) != 0) { cb_free(&picks); set_free(&picked); ac_free(&albums); goto fail; }
 
     cb_free(&never); cb_free(&aged); cb_free(&adj); cb_free(&fill);
     cb_free(&picks); set_free(&picked); ac_free(&albums);

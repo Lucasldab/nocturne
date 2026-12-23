@@ -9,13 +9,14 @@ struct discover_stats {
     long long picked_adjacent_to_loved;
     long long picked_random;
     long long total_picked;
+    int already_picked;    /* this week had picks; nothing was changed */
     long long candidates_seen;
     char week_start[16];   /* 'YYYY-MM-DD' (Monday) */
 };
 
 /* Pick `count` tracks for the current week and persist to
- * weekly_discovery_picks. Idempotent on (sha256, week_start) — re-running
- * the same Monday is a no-op. The week_start is the most recent Monday in
+ * weekly_discovery_picks. A week that has picks keeps them: re-running is a
+ * no-op. Unsynced, rested and blacklisted tracks are never picked. The week_start is the most recent Monday in
  * local time at time of call.
  *
  * Picker priority:

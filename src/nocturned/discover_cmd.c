@@ -64,6 +64,8 @@ int discover_cmd_main(struct cli_args *args)
     struct discover_stats stats = {0};
     int rc = discover_run(db, count, cfg.discover_exclude_album_substrings, &stats);
 
+    if (rc == 0 && stats.already_picked)
+        fprintf(stderr, "discover: this week already has its picks; kept\n");
     fprintf(stdout,
         "discover: week=%s picked=%lld "
         "(never_played=%lld aged_out=%lld adjacent_to_loved=%lld random=%lld) "

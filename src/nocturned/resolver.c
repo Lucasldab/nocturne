@@ -46,6 +46,7 @@
 
 #include "config.h"
 #include "db.h"
+#include "sync_eligible.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -160,17 +161,18 @@ static int run_bucket_select(struct sqlite3 *raw, const char *sql,
 {
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(raw, sql, -1, &st, NULL) != SQLITE_OK) return -1;
-    /* ?1 is the window cutoff (epoch seconds, 0 = no window) and ?2 the
-     * count limit; bind only as many as the statement declares. */
-    long now = (long) time(NULL);
-    long cutoff = bc->window_days > 0 ? now - bc->window_days * 86400L : 0;
+    /* The count limit is the last parameter. Windowed statements have two;
+     * their ?1 is the cutoff (epoch seconds, 0 = no window). */
     int nparams = sqlite3_bind_parameter_count(st);
-    int idx = 1;
-    if (nparams >= idx) sqlite3_bind_int64(st, idx++, (long long) cutoff);
-    if (nparams >= idx) sqlite3_bind_int(st, idx++, bc->count);
+    if (nparams == 2) {
+        long now = (long) time(NULL);
+        long cutoff = bc->window_days > 0 ? now - bc->window_days * 86400L : 0;
+        sqlite3_bind_int64(st, 1, (long long) cutoff);
+    }
+    sqlite3_bind_int(st, nparams, bc->count);
 
-    int rc = 0;
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc = 0, step;
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
         const unsigned char *sha = sqlite3_column_text(st, 0);
         long long sz = sqlite3_column_int64(st, 1);
         if (!sha) continue;
@@ -179,18 +181,14 @@ static int run_bucket_select(struct sqlite3 *raw, const char *sql,
         }
     }
     sqlite3_finalize(st);
-    return rc;
+    /* A bucket cut short would take the missing tracks off the phone. */
+    return rc == 0 && step != SQLITE_DONE ? -1 : rc;
 }
 
 /* Per-bucket SQL templates. Every query returns (sha256, size_bytes) and
- * keeps only tracks that may sync (see the header comment). `until` is
- * ISO-8601 UTC, so a string compare against now is a time compare. */
-
-#define SYNC_ELIGIBLE(col) \
-    " NOT EXISTS (SELECT 1 FROM unsync_overrides u WHERE u.sha256 = " col \
-    "             AND (u.until IS NULL " \
-    "                  OR u.until > strftime('%Y-%m-%dT%H:%M:%SZ','now'))) " \
-    " AND NOT EXISTS (SELECT 1 FROM track_blacklist b WHERE b.sha256 = " col ") "
+ * keeps only tracks that may sync (see the header comment). strftime gives
+ * TEXT, and any TEXT is greater than any number to SQLite: without the CAST
+ * a window never excludes anything. */
 
 static const char *SQL_RECENT_ADDS =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
@@ -201,7 +199,7 @@ static const char *SQL_TOP_PLAYED =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "JOIN (SELECT sha256, COUNT(*) AS plays FROM plays "
     "      WHERE src LIKE 'phone-%' AND is_skip=0 "
-    "        AND (?1=0 OR strftime('%s', played_at) >= ?1) "
+    "        AND (?1=0 OR CAST(strftime('%s', played_at) AS INTEGER) >= ?1) "
     "      GROUP BY sha256) p ON p.sha256 = t.sha256 "
     "WHERE" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY p.plays DESC, t.sha256 ASC LIMIT ?2";
@@ -210,7 +208,7 @@ static const char *SQL_RECENT_PLAYS =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "JOIN (SELECT sha256, MAX(played_at) AS last_played FROM plays "
     "      WHERE src LIKE 'phone-%' AND is_skip=0 "
-    "        AND (?1=0 OR strftime('%s', played_at) >= ?1) "
+    "        AND (?1=0 OR CAST(strftime('%s', played_at) AS INTEGER) >= ?1) "
     "      GROUP BY sha256) p ON p.sha256 = t.sha256 "
     "WHERE" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY p.last_played DESC, t.sha256 ASC LIMIT ?2";
@@ -231,7 +229,7 @@ static const char *SQL_PINS_TRACKS =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "JOIN pins p ON p.unit='track' AND p.id = t.sha256 "
     "WHERE p.pinned = 1 AND" SYNC_ELIGIBLE("t.sha256")
-    "LIMIT ?";
+    "ORDER BY p.ts DESC, t.sha256 ASC LIMIT ?";
 
 /* Weekly Discovery — 20 picks for the current week, written by
  * `nocturned discover` once a week (Monday 00:00 systemd timer). The picker
@@ -244,7 +242,7 @@ static const char *SQL_WEEKLY_DISCOVERY_PICKS =
     "JOIN weekly_discovery_picks w ON w.sha256 = t.sha256 "
     "WHERE w.week_start = (SELECT MAX(week_start) FROM weekly_discovery_picks) "
     "  AND" SYNC_ELIGIBLE("t.sha256")
-    "LIMIT ?";
+    "ORDER BY w.picked_at ASC, t.sha256 ASC LIMIT ?";
 
 /* For exploration we want all candidate sha256s (tracks with no phone
  * plays); each is ranked in C by explore_rank(). */
@@ -321,23 +319,25 @@ static int prev_set_load(struct sqlite3 *raw, struct prev_set *out)
     memset(out, 0, sizeof(*out));
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(raw, "SELECT sha256 FROM manifest_current",
-                           -1, &st, NULL) != SQLITE_OK) {
-        /* manifest_current may not exist on a freshly-migrated DB; not an error. */
-        return 0;
-    }
-    size_t cap = 16;
-    char **arr = malloc(cap * sizeof(*arr));
-    size_t n = 0;
-    while (sqlite3_step(st) == SQLITE_ROW) {
+                           -1, &st, NULL) != SQLITE_OK) return -1;
+    size_t cap = 0;
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         const unsigned char *t = sqlite3_column_text(st, 0);
         if (!t) continue;
-        if (n == cap) { cap *= 2; arr = realloc(arr, cap * sizeof(*arr)); }
-        arr[n++] = strdup((const char *) t);
+        if (out->n == cap) {
+            size_t want = cap ? cap * 2 : 64;
+            char **p = realloc(out->shas, want * sizeof(*p));
+            if (!p) break;
+            out->shas = p;
+            cap = want;
+        }
+        out->shas[out->n] = strdup((const char *) t);
+        if (!out->shas[out->n]) break;
+        out->n++;
     }
     sqlite3_finalize(st);
-    out->shas = arr;
-    out->n = n;
-    return 0;
+    return rc == SQLITE_DONE ? 0 : -1;
 }
 
 static int prev_set_contains(const struct prev_set *p, const char *sha)
@@ -382,16 +382,55 @@ static int cmp_track_sha(const void *a, const void *b)
 
 /* === core ================================================================ */
 
+/* 1 or 0; -1 on a DB error, which must not pass for "no plays yet": a cold
+ * start leaves most buckets out. */
 static int has_min_phone_plays(struct sqlite3 *raw, int threshold)
 {
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(raw,
             "SELECT COUNT(*) FROM plays WHERE src LIKE 'phone-%'",
-            -1, &st, NULL) != SQLITE_OK) return 0;
-    long long n = 0;
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    long long n = -1;
     if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int64(st, 0);
     sqlite3_finalize(st);
-    return n >= threshold;
+    return n < 0 ? -1 : n >= threshold;
+}
+
+/* With transcoding, what a track costs on the phone is its transcode, not the
+ * archive file: replace each candidate's size. A track that has no transcode
+ * yet is charged the average ratio of those that do, or, with none at all,
+ * the bitrate against a typical CD-quality FLAC (900 kbps). */
+static int use_transcode_sizes(struct sqlite3 *raw, struct cand_set *s, int kbps)
+{
+    double ratio = 0.0;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(raw,
+            "SELECT SUM(r.transcode_size_bytes) * 1.0 / SUM(t.size_bytes) "
+            "FROM residency_state r JOIN tracks t USING (sha256) "
+            "WHERE r.transcode_size_bytes > 0 AND t.size_bytes > 0",
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    int rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) ratio = sqlite3_column_double(st, 0);
+    sqlite3_finalize(st);
+    if (rc != SQLITE_ROW) return -1;
+    if (ratio <= 0.0) ratio = kbps / 900.0;
+    if (ratio > 1.0) ratio = 1.0;
+
+    if (sqlite3_prepare_v2(raw,
+            "SELECT transcode_size_bytes FROM residency_state "
+            "WHERE sha256=? AND transcode_size_bytes > 0",
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    for (size_t i = 0; i < s->count; i++) {
+        struct cand *c = &s->items[i];
+        sqlite3_reset(st);
+        sqlite3_bind_text(st, 1, c->sha256, -1, SQLITE_TRANSIENT);
+        rc = sqlite3_step(st);
+        if (rc == SQLITE_ROW) c->size_bytes = sqlite3_column_int64(st, 0);
+        else if (rc == SQLITE_DONE) c->size_bytes = (long long) (c->size_bytes * ratio);
+        else break;
+    }
+    sqlite3_finalize(st);
+    return rc == SQLITE_ROW || rc == SQLITE_DONE ? 0 : -1;
 }
 
 /* Compute deterministic generated_at_iso from sorted resident shas. */
@@ -425,7 +464,12 @@ int resolver_run(struct nocturne_db *db,
     struct sqlite3 *raw = db_handle(db);
     if (!raw) return -1;
 
-    int cold = !has_min_phone_plays(raw, cfg->cold_start_play_threshold);
+    int warm = has_min_phone_plays(raw, cfg->cold_start_play_threshold);
+    if (warm < 0) {
+        fprintf(stderr, "resolver: reading plays failed: %s\n", sqlite3_errmsg(raw));
+        return -1;
+    }
+    int cold = !warm;
     out->cold_start = cold;
 
     struct cand_set s = {0};
@@ -442,89 +486,83 @@ int resolver_run(struct nocturne_db *db,
                  && strcmp(bc->name, "exploration")  != 0
                  && strcmp(bc->name, "manual_pins")  != 0) continue;
 
-        if (!strcmp(bc->source, "recent_adds_by_mtime")) {
-            sqlite3_stmt *st = NULL;
-            sqlite3_prepare_v2(raw, SQL_RECENT_ADDS, -1, &st, NULL);
-            sqlite3_bind_int(st, 1, bc->count);
-            while (sqlite3_step(st) == SQLITE_ROW) {
-                const unsigned char *sha = sqlite3_column_text(st, 0);
-                long long sz = sqlite3_column_int64(st, 1);
-                if (sha) cand_add(&s, (const char *) sha, sz, bc->name);
-            }
-            sqlite3_finalize(st);
+        const char *sql = NULL;
+        if (!bc->source) {
+            fprintf(stderr, "resolver: [buckets.%s] has no source; ignored\n", bc->name);
+            continue;
+        } else if (!strcmp(bc->source, "recent_adds_by_mtime")) {
+            sql = SQL_RECENT_ADDS;
         } else if (!strcmp(bc->source, "top_played_phone")) {
-            rc = run_bucket_select(raw, SQL_TOP_PLAYED, &s, bc->name, bc);
+            sql = SQL_TOP_PLAYED;
         } else if (!strcmp(bc->source, "recent_plays_phone")) {
-            rc = run_bucket_select(raw, SQL_RECENT_PLAYS, &s, bc->name, bc);
+            sql = SQL_RECENT_PLAYS;
         } else if (!strcmp(bc->source, "loved")) {
-            sqlite3_stmt *st = NULL;
-            sqlite3_prepare_v2(raw, SQL_LOVED, -1, &st, NULL);
-            sqlite3_bind_int(st, 1, bc->count);
-            while (sqlite3_step(st) == SQLITE_ROW) {
-                const unsigned char *sha = sqlite3_column_text(st, 0);
-                long long sz = sqlite3_column_int64(st, 1);
-                if (sha) cand_add(&s, (const char *) sha, sz, bc->name);
-            }
-            sqlite3_finalize(st);
+            sql = SQL_LOVED;
         } else if (!strcmp(bc->source, "manual_pins")) {
-            sqlite3_stmt *st = NULL;
-            sqlite3_prepare_v2(raw, SQL_PINS_TRACKS, -1, &st, NULL);
-            sqlite3_bind_int(st, 1, bc->count);
-            while (sqlite3_step(st) == SQLITE_ROW) {
-                const unsigned char *sha = sqlite3_column_text(st, 0);
-                long long sz = sqlite3_column_int64(st, 1);
-                if (sha) cand_add(&s, (const char *) sha, sz, bc->name);
-            }
-            sqlite3_finalize(st);
+            sql = SQL_PINS_TRACKS;
         } else if (!strcmp(bc->source, "weekly_discovery_picks")) {
-            sqlite3_stmt *st = NULL;
-            sqlite3_prepare_v2(raw, SQL_WEEKLY_DISCOVERY_PICKS, -1, &st, NULL);
-            sqlite3_bind_int(st, 1, bc->count);
-            while (sqlite3_step(st) == SQLITE_ROW) {
-                const unsigned char *sha = sqlite3_column_text(st, 0);
-                long long sz = sqlite3_column_int64(st, 1);
-                if (sha) cand_add(&s, (const char *) sha, sz, bc->name);
-            }
-            sqlite3_finalize(st);
+            sql = SQL_WEEKLY_DISCOVERY_PICKS;
         } else if (!strcmp(bc->source, "exploration_random")) {
             /* Read all candidates; rank each by explore_rank(); take the
              * lowest `count`. */
             uint64_t seed = cfg->random_seed ? cfg->random_seed
                                              : (uint64_t) iso_week_seed();
             sqlite3_stmt *st = NULL;
-            sqlite3_prepare_v2(raw, SQL_EXPLORATION_CANDIDATES, -1, &st, NULL);
+            if (sqlite3_prepare_v2(raw, SQL_EXPLORATION_CANDIDATES, -1, &st, NULL)
+                != SQLITE_OK) { rc = -1; break; }
             struct ranked *rk = NULL; size_t n = 0, cap = 0;
-            while (sqlite3_step(st) == SQLITE_ROW) {
+            int step;
+            while ((step = sqlite3_step(st)) == SQLITE_ROW) {
                 const unsigned char *sha = sqlite3_column_text(st, 0);
                 if (!sha) continue;
                 if (n == cap) {
-                    cap = cap ? cap * 2 : 16;
-                    rk = realloc(rk, cap * sizeof(*rk));
+                    size_t want = cap ? cap * 2 : 16;
+                    struct ranked *p = realloc(rk, want * sizeof(*rk));
+                    if (!p) break;
+                    rk = p;
+                    cap = want;
                 }
                 rk[n].sha = strdup((const char *) sha);
+                if (!rk[n].sha) break;
                 rk[n].size = sqlite3_column_int64(st, 1);
                 rk[n].rank = explore_rank(seed, rk[n].sha);
                 n++;
             }
             sqlite3_finalize(st);
+            if (step != SQLITE_DONE) rc = -1;
 
-            qsort(rk, n, sizeof(*rk), cmp_ranked);
+            if (n > 1) qsort(rk, n, sizeof(*rk), cmp_ranked);
             int take = bc->count < (int) n ? bc->count : (int) n;
-            for (int k = 0; k < take; k++) {
-                cand_add(&s, rk[k].sha, rk[k].size, bc->name);
+            for (int k = 0; k < take && rc == 0; k++) {
+                rc = cand_add(&s, rk[k].sha, rk[k].size, bc->name);
             }
             for (size_t k = 0; k < n; k++) free(rk[k].sha);
             free(rk);
+        } else {
+            fprintf(stderr, "resolver: [buckets.%s] has an unknown source \"%s\"; "
+                    "ignored\n", bc->name, bc->source);
         }
+        if (sql) rc = run_bucket_select(raw, sql, &s, bc->name, bc);
     }
 
-    if (rc != 0) { cand_set_free(&s); return -1; }
+    if (rc == 0 && cfg->transcode_enabled)
+        rc = use_transcode_sizes(raw, &s, cfg->transcode_bitrate_kbps > 0
+                                          ? cfg->transcode_bitrate_kbps : 128);
 
     /* Load previous manifest for hysteresis. */
     struct prev_set prev = {0};
-    prev_set_load(raw, &prev);
+    if (rc == 0) rc = prev_set_load(raw, &prev);
 
-    qsort(s.items, s.count, sizeof(*s.items), cmp_cand_priority);
+    if (rc != 0) {
+        /* No manifest beats a partial one: rotate would apply it. */
+        fprintf(stderr, "resolver: reading the library failed: %s\n",
+                sqlite3_errmsg(raw));
+        cand_set_free(&s);
+        prev_set_free(&prev);
+        return -1;
+    }
+
+    if (s.count > 1) qsort(s.items, s.count, sizeof(*s.items), cmp_cand_priority);
 
     /* Walk admission with hysteresis-adjusted size. */
     long long used = 0;

@@ -237,7 +237,10 @@ int walker_walk_filtered(const char *root,
                     "nocturne-tagcheck: cannot read %.*s: %s\n",
                     (int)strlen(ent->fts_path), ent->fts_path,
                     strerror(ent->fts_errno));
-            if (stats) stats->taglib_open_failures++;
+            if (stats) {
+                stats->taglib_open_failures++;
+                stats->walk_errors++;
+            }
             break;
         default:
             /* FTS_DC, FTS_DEFAULT, etc. — ignore */

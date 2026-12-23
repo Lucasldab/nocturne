@@ -354,6 +354,92 @@ int track_repo_delete(struct nocturne_db *db, const char *sha256)
     return ok ? 0 : -1;
 }
 
+int track_repo_park_path(struct nocturne_db *db, const char *sha256)
+{
+    if (!db || !sha256) return -1;
+    sqlite3_stmt *st = NULL;
+    /* The prefix stays, so the row is still inside the library's sweep. */
+    if (sqlite3_prepare_v2(db_handle(db),
+            "UPDATE tracks SET path = path || '#displaced-' || sha256 "
+            "WHERE sha256=?", -1, &st, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_text(st, 1, sha256, -1, SQLITE_TRANSIENT);
+    int rc = sqlite3_step(st);
+    sqlite3_finalize(st);
+    return rc == SQLITE_DONE ? 0 : -1;
+}
+
+/* date_added of `old_sha` if it is the same song as `row`: 1 with *out set
+ * (caller frees), 0 if it is not, -1 on error. */
+static int same_song(sqlite3 *raw, const char *old_sha,
+                     const struct track_row *row, char **out)
+{
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(raw,
+            "SELECT date_added FROM tracks WHERE sha256=?1 AND (?4 OR "
+            "(lower(title)=lower(?2) AND lower(artist)=lower(?3)))",
+            -1, &st, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_text(st, 1, old_sha, -1, SQLITE_TRANSIENT);
+    bind_text(st, 2, row->title);
+    bind_text(st, 3, row->artist);
+    sqlite3_bind_int(st, 4, row->tags_status && !strcmp(row->tags_status, "parse_failed"));
+    int rc = sqlite3_step(st);
+    int hit = rc == SQLITE_ROW ? 1 : rc == SQLITE_DONE ? 0 : -1;
+    if (hit == 1) {
+        const unsigned char *t = sqlite3_column_text(st, 0);
+        *out = t ? strdup((const char *) t) : NULL;
+        if (!*out) hit = -1;
+    }
+    sqlite3_finalize(st);
+    return hit;
+}
+
+static int move_history(sqlite3 *raw, const char *old_sha, const char *new_sha)
+{
+    static const char *const sqls[] = {
+        "UPDATE plays SET sha256=?2 WHERE sha256=?1",
+        "UPDATE OR REPLACE weekly_discovery_picks SET sha256=?2 WHERE sha256=?1",
+        "UPDATE OR REPLACE manifest_current SET sha256=?2 WHERE sha256=?1",
+        "UPDATE OR REPLACE pins SET id=?2 WHERE unit='track' AND id=?1",
+        "UPDATE OR REPLACE likes SET id=?2 WHERE unit='track' AND id=?1",
+        "UPDATE OR REPLACE unsync_overrides SET sha256=?2 WHERE sha256=?1",
+    };
+    for (size_t i = 0; i < sizeof(sqls) / sizeof(sqls[0]); i++) {
+        sqlite3_stmt *st = NULL;
+        if (sqlite3_prepare_v2(raw, sqls[i], -1, &st, NULL) != SQLITE_OK) return -1;
+        sqlite3_bind_text(st, 1, old_sha, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(st, 2, new_sha, -1, SQLITE_TRANSIENT);
+        int rc = sqlite3_step(st);
+        sqlite3_finalize(st);
+        if (rc != SQLITE_DONE) {
+            fprintf(stderr, "track_repo: moving history failed: %s\n",
+                    sqlite3_errmsg(raw));
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int track_repo_replace(struct nocturne_db *db, const char *old_sha,
+                       const struct track_row *row)
+{
+    if (!db || !old_sha || !row || !row->sha256) return -1;
+    sqlite3 *raw = db_handle(db);
+    char *date_added = NULL;
+    int same = same_song(raw, old_sha, row, &date_added);
+    if (same < 0) { free(date_added); return -1; }
+
+    struct track_row fresh = *row;
+    if (same) fresh.date_added = date_added;
+    /* The new row has to exist before the history can point at it, and the
+     * path is UNIQUE, so the old row steps aside first. */
+    int rc = track_repo_park_path(db, old_sha);
+    if (rc == 0) rc = track_repo_insert(db, &fresh);
+    if (rc == 0 && same) rc = move_history(raw, old_sha, row->sha256);
+    if (rc == 0) rc = track_repo_delete(db, old_sha);
+    free(date_added);
+    return rc;
+}
+
 long track_repo_delete_unseen_under_root(struct nocturne_db *db,
                                          const char *library_root,
                                          const char *cutoff_iso)

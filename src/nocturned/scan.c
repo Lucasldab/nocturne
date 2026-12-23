@@ -191,12 +191,12 @@ static int is_blacklisted(struct sqlite3 *raw, const char *sha)
     return hit;
 }
 
-/* Returns 1 if `path` is a transcode artifact: lives under /resident/ and
- * has an opus/m4a/aac extension. These are derivatives produced by rotate's
+/* Returns 1 if `path` looks like a transcode artifact: lives under /resident/
+ * and has an opus/m4a/aac extension. These are derivatives produced by rotate's
  * transcode promote — the daemon must not insert tracks rows for them
  * (the source FLAC's row is canonical; resident transcode metadata lives
  * on residency_state). Returning early here is the simplest dedup. */
-static int is_transcode_artifact(const char *path)
+static int looks_like_transcode(const char *path)
 {
     if (!path) return 0;
     if (!strstr(path, "/resident/")) return 0;
@@ -204,6 +204,19 @@ static int is_transcode_artifact(const char *path)
     if (!dot) return 0;
     return !strcasecmp(dot, ".opus") || !strcasecmp(dot, ".m4a") ||
            !strcasecmp(dot, ".aac");
+}
+
+/* Keep the row of a file that is there but cannot be read right now (I/O
+ * error, permissions): without this the unseen-sweep would delete it, and its
+ * pins, likes and plays with it. -1 on a DB error. */
+static int keep_row_at(struct scan_ctx *ctx, const char *path)
+{
+    char *sha = NULL;
+    int hit = track_repo_lookup_by_path(ctx->db, path, &sha, NULL, NULL);
+    int rc = hit < 0 ? -1
+           : hit == 1 ? track_repo_mark_seen(ctx->db, sha, ctx->iso_now) : 0;
+    free(sha);
+    return rc;
 }
 
 /* Runs before the walker opens the file with TagLib. Transcode artifacts
@@ -214,13 +227,28 @@ static enum walk_prefilter pre_file(const char *path, void *ud)
 {
     struct scan_ctx *ctx = (struct scan_ctx *) ud;
     if (!path) return WALK_PRE_SKIP;
-    if (is_transcode_artifact(path)) return WALK_PRE_SKIP;
+    if (looks_like_transcode(path)) {
+        /* Without transcoding, rotate moves originals into resident/, .opus
+         * and .m4a ones included. Those already have a row at this path. */
+        int known = track_repo_lookup_by_path(ctx->db, path, NULL, NULL, NULL);
+        if (known < 0) {
+            ctx->hard_error = 1;
+            return WALK_PRE_STOP;
+        }
+        if (!known) return WALK_PRE_SKIP;
+    }
     ctx->stats->files_seen++;
 
     struct stat st;
     if (lstat(path, &st) != 0) {
-        /* Vanished since enumeration; the unseen-sweep reconciles it. */
+        /* Vanished since enumeration: the unseen-sweep reconciles it. Any
+         * other error says nothing about the file being gone. */
+        int gone = (errno == ENOENT);
         ctx->stats->hash_failed++;
+        if (!gone && keep_row_at(ctx, path) != 0) {
+            ctx->hard_error = 1;
+            return WALK_PRE_STOP;
+        }
         return WALK_PRE_SKIP;
     }
     long long mtime_ns = (long long) st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
@@ -261,7 +289,12 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
     if (lstat(rec->path, &st) != 0) {
         /* Vanished between walker enumeration and our stat. Treat as
          * hash_failed; the unseen-sweep will reconcile if it stays gone. */
+        int gone = (errno == ENOENT);
         ctx->stats->hash_failed++;
+        if (!gone && keep_row_at(ctx, rec->path) != 0) {
+            ctx->hard_error = 1;
+            return WALK_STOP;
+        }
         return WALK_CONTINUE;
     }
     long long mtime_ns = (long long) st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
@@ -298,6 +331,14 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
     }
     if (rc < 0) {
         ctx->stats->hash_failed++;
+        fprintf(stderr, "scan: cannot read %s: %s\n", rec->path, strerror(err));
+        /* The row keeps its old mtime, so the next scan tries again. */
+        if (hit == 1 && err != ENOENT &&
+            track_repo_mark_seen(ctx->db, existing_sha, ctx->iso_now) != 0) {
+            ctx->hard_error = 1;
+            free(existing_sha);
+            return WALK_STOP;
+        }
         free(existing_sha);
         return WALK_CONTINUE;
     }
@@ -362,12 +403,15 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
      *   sha_hit=1, otherwise                    → same audio reached us at
      *                                             a different path (or new
      *                                             path); UPDATE on sha.
+     *                                             If another row held this
+     *                                             path (two files swapped
+     *                                             names), it steps aside
+     *                                             first: path is UNIQUE.
      *   sha_hit=0, hit=1                        → file at this path had its
-     *                                             content changed (mtime+
-     *                                             bytes). DELETE the old
-     *                                             row (so the path-UNIQUE
-     *                                             constraint frees up),
-     *                                             then INSERT the new sha.
+     *                                             content or tags changed;
+     *                                             track_repo_replace keeps
+     *                                             the history if it is
+     *                                             still the same song.
      *   sha_hit=0, hit=0                        → genuinely new file; INSERT.
      */
     int sha_hit = track_repo_lookup_by_sha256(ctx->db, hex);
@@ -375,16 +419,16 @@ static enum walk_result on_file(const struct tag_record *rec, void *ud)
     if (sha_hit < 0) {
         op_rc = -1;
     } else if (sha_hit == 1) {
-        op_rc = track_repo_update(ctx->db, &row);
+        if (hit == 1 && strcmp(existing_sha, hex) != 0)
+            op_rc = track_repo_park_path(ctx->db, existing_sha);
+        if (op_rc == 0) op_rc = track_repo_update(ctx->db, &row);
         ctx->stats->files_updated++;
     } else if (hit == 1) {
-        /* Path existed with a different sha — content changed. Drop old
-         * row to free the path-UNIQUE slot, then insert. track_repo_delete
-         * also unlinks the old resident transcode: it holds the OLD audio
-         * at exactly the path the new sha would be promoted to, and
-         * promote_transcode would otherwise adopt it as already done. */
-        if (track_repo_delete(ctx->db, existing_sha) != 0) op_rc = -1;
-        if (op_rc == 0) op_rc = track_repo_insert(ctx->db, &row);
+        /* Path existed with a different sha. track_repo_replace also unlinks
+         * the old resident transcode: it holds the OLD audio at exactly the
+         * path the new sha would be promoted to, and promote_transcode would
+         * otherwise adopt it as already done. */
+        op_rc = track_repo_replace(ctx->db, existing_sha, &row);
         ctx->stats->files_updated++;
     } else {
         op_rc = track_repo_insert(ctx->db, &row);
@@ -445,8 +489,12 @@ static int scan_run_internal(struct nocturne_db *db,
         return -1;
     }
 
-    /* Reconcile deletions under the configured prefix. */
-    if (deletion_prefix) {
+    /* Reconcile deletions under the configured prefix. Not after a folder
+     * could not be read: everything in it looks deleted. */
+    if (deletion_prefix && ws.walk_errors > 0) {
+        fprintf(stderr, "scan: %zu folder(s) could not be read; no missing "
+                "track is removed this time\n", ws.walk_errors);
+    } else if (deletion_prefix) {
         long deleted = track_repo_delete_unseen_under_root(db, deletion_prefix, ctx.iso_now);
         if (deleted < 0) {
             db_rollback(db);
@@ -485,7 +533,8 @@ static int scan_run_internal(struct nocturne_db *db,
     out->elapsed_ms = (size_t) ((t1.tv_sec - t0.tv_sec) * 1000 +
                                 (t1.tv_nsec - t0.tv_nsec) / 1000000);
 
-    return (out->hash_failed > 0 || out->tag_parse_failed > 0) ? 1 : 0;
+    return (out->hash_failed > 0 || out->tag_parse_failed > 0 ||
+            ws.walk_errors > 0) ? 1 : 0;
 }
 
 int scan_run(struct nocturne_db *db, const char *library_root,

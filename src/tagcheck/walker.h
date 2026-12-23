@@ -18,6 +18,8 @@ struct walk_stats {
     size_t skipped_dotfiles;
     size_t skipped_symlinks_outside_root;
     size_t taglib_open_failures;
+    size_t walk_errors;            /* entries that could not be read: whatever is
+                                    * below them was not reported to on_file */
     size_t skipped_by_prefilter;   /* audio files the prefilter told us to skip */
 };
 

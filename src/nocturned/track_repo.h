@@ -65,6 +65,22 @@ int track_repo_lookup_by_sha256(struct nocturne_db *db, const char *sha256);
  * file. Returns 0 on success, -1 on error. */
 int track_repo_delete(struct nocturne_db *db, const char *sha256);
 
+/* Give up the row's path without deleting the row, because another track's
+ * file is there now. The row keeps its history and is found again by sha if
+ * its audio turns up elsewhere; otherwise the next sweep removes it.
+ * Returns 0 on success, -1 on error. */
+int track_repo_park_path(struct nocturne_db *db, const char *sha256);
+
+/* The file of `old_sha` has new content: replace its row with `row`. When it
+ * is still the same song (same title and artist, or `row` has no readable
+ * tags), date_added, plays, pins, likes, unsync state and weekly picks move
+ * to the new sha: for FLAC, Opus, Ogg and M4A a tag edit alone changes the
+ * sha. Otherwise they go with the old row. Either way the old resident
+ * transcode is removed as track_repo_delete does. Call inside a transaction.
+ * Returns 0 on success, -1 on error. */
+int track_repo_replace(struct nocturne_db *db, const char *old_sha,
+                       const struct track_row *row);
+
 /* Delete every row whose path begins with `library_root` and whose
  * last_seen_at is strictly less than `cutoff_iso`, unlinking their resident
  * transcodes as track_repo_delete does. Returns the number of rows deleted

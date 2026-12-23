@@ -472,5 +472,159 @@ int main(int argc, char **argv)
         rm_rf(root); free(root);
     }
 
+    /* 11. Reading errors never cost a row its history. Root ignores file
+     *     modes, so these cases need an ordinary user. */
+    if (geteuid() == 0) {
+        printf("[SKIP] tests/test_scan.c: unreadable-file cases need a non-root user\n");
+    } else {
+        char *root = make_tmpdir("unread");
+        char *src  = fix_path(fixdir, "clean_id3v24.mp3");
+        char *flac = fix_path(fixdir, "clean_all.flac");
+        char *da = fix_path(root, "A");
+        mkdir(da, 0755);
+        char *pa = fix_path(da, "in-dir.mp3");
+        char *pb = fix_path(root, "file.flac");
+        copy_one(src, pa);
+        copy_one(flac, pb);
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        struct scan_stats s = {0};
+        scan_run(db, root, &s);
+        expect(track_repo_count(db) == 2, "unreadable: two rows to start with");
+
+        chmod(da, 0);
+        int rc = scan_run(db, root, &s);
+        expect(rc == 1 && s.files_removed == 0 && track_repo_count(db) == 2,
+               "unreadable: a folder that cannot be read removes nothing");
+        chmod(da, 0755);
+
+        struct timespec times[2] = { { .tv_sec = 1000 }, { .tv_sec = 1000 } };
+        utimensat(AT_FDCWD, pb, times, 0);
+        chmod(pb, 0);
+        rc = scan_run(db, root, &s);
+        expect(rc == 1 && s.files_removed == 0 && track_repo_count(db) == 2,
+               "unreadable: a file that cannot be read keeps its row");
+        chmod(pb, 0644);
+        rc = scan_run(db, root, &s);
+        expect(rc == 0 && s.files_updated == 1, "unreadable: it is read again once it can be");
+
+        db_close(db);
+        unlink(dbp); free(dbp);
+        free(pa); free(pb); free(da); free(src); free(flac);
+        rm_rf(root); free(root);
+    }
+
+    /* 12. A tag edit changes a FLAC's sha; the song keeps its history. A
+     *     different song at the same path does not inherit it. */
+    {
+        char *root = make_tmpdir("retag");
+        char *src  = fix_path(fixdir, "clean_all.flac");
+        char *p    = fix_path(root, "t.flac");
+        copy_one(src, p);
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        struct scan_stats s = {0};
+        scan_run(db, root, &s);
+        const char *seed =
+            "DELETE FROM plays; DELETE FROM pins; DELETE FROM likes; DELETE FROM unsync_overrides;"
+            "UPDATE tracks SET sha256='old', mtime_ns=0, date_added='2026-01-01T00:00:00Z';"
+            "INSERT INTO plays (sha256, played_at, src) VALUES ('old', '2026-02-01T00:00:00Z', 'phone-X');"
+            "INSERT INTO pins (unit, id, pinned, updated_at, ts) VALUES ('track', 'old', 1, '', 5);"
+            "INSERT INTO likes (unit, id, liked, ts) VALUES ('track', 'old', 1, 5);"
+            "INSERT INTO unsync_overrides (sha256, until, added_at) VALUES ('old', NULL, '');";
+        const char *count =
+            "SELECT (SELECT COUNT(*) FROM plays JOIN tracks USING (sha256)) || "
+            "(SELECT COUNT(*) FROM pins JOIN tracks ON id=sha256) || "
+            "(SELECT COUNT(*) FROM likes JOIN tracks ON id=sha256) || "
+            "(SELECT COUNT(*) FROM unsync_overrides JOIN tracks USING (sha256)) || "
+            "(SELECT date_added LIKE '2026-01-01%' FROM tracks) || "
+            "(SELECT COUNT(*) FROM tracks WHERE sha256='old')";
+        for (int same = 1; same >= 0; same--) {
+            char *err = NULL;
+            sqlite3_exec(db_handle(db), seed, NULL, NULL, &err);
+            expect(err == NULL, "retag: seed history");
+            sqlite3_free(err);
+            if (!same) sqlite3_exec(db_handle(db), "UPDATE tracks SET title='Another song'",
+                                    NULL, NULL, NULL);
+            scan_run(db, root, &s);
+            sqlite3_stmt *st = NULL;
+            sqlite3_prepare_v2(db_handle(db), count, -1, &st, NULL);
+            sqlite3_step(st);
+            const char *got = (const char *) sqlite3_column_text(st, 0);
+            expect(got && !strcmp(got, same ? "111110" : "000000"),
+                   same ? "retag: plays, pin, like, unsync and date move to the new sha"
+                        : "retag: another song at that path starts clean");
+            sqlite3_finalize(st);
+        }
+        db_close(db);
+        unlink(dbp); free(dbp);
+        free(p); free(src);
+        rm_rf(root); free(root);
+    }
+
+    /* 13. Two files that swap names keep their own rows. */
+    {
+        char *root = make_tmpdir("swap");
+        char *s1 = fix_path(fixdir, "clean_id3v24.mp3");
+        char *s2 = fix_path(fixdir, "clean_id3v24.mp3");
+        char *p1 = fix_path(root, "1.mp3"), *p2 = fix_path(root, "2.mp3");
+        copy_one(s1, p1);
+        copy_one(s2, p2);
+        FILE *f = fopen(p2, "ab");
+        if (f) { for (int i = 0; i < 1024; i++) fputc(i & 0xff, f); fclose(f); }
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        struct scan_stats s = {0};
+        scan_run(db, root, &s);
+        char *a = select_text(db, p1, "sha256"), *b = select_text(db, p2, "sha256");
+        char *tmp = fix_path(root, "tmp");
+        rename(p1, tmp); rename(p2, p1); rename(tmp, p2);
+        int rc = scan_run(db, root, &s);
+        char *a2 = select_text(db, p2, "sha256"), *b2 = select_text(db, p1, "sha256");
+        expect(rc >= 0, "swap: scan succeeds");
+        expect(a && b && a2 && b2 && !strcmp(a, a2) && !strcmp(b, b2) &&
+               track_repo_count(db) == 2, "swap: both rows follow their audio");
+        free(a); free(b); free(a2); free(b2); free(tmp);
+        db_close(db);
+        unlink(dbp); free(dbp);
+        free(p1); free(p2); free(s1); free(s2);
+        rm_rf(root); free(root);
+    }
+
+    /* 14. Without transcoding, an .opus original that rotate moved into
+     *     resident/ keeps its row; an unknown .opus there is still ignored. */
+    {
+        char *root = make_tmpdir("resopus");
+        char cmd[1024];
+        snprintf(cmd, sizeof(cmd), "mkdir -p '%s/archive' '%s/resident'", root, root);
+        system(cmd);
+        char *src = fix_path(fixdir, "clean_id3v24.mp3");
+        char *known = fix_path(root, "resident/known.opus");
+        char *other = fix_path(root, "resident/other.opus");
+        copy_one(src, known);
+        copy_one(src, other);
+        char *dbp = tmp_db_path();
+        struct nocturne_db *db = db_open(dbp, NULL, NULL);
+        struct stat st;
+        stat(known, &st);
+        char sql[2048];
+        snprintf(sql, sizeof(sql),
+            "INSERT INTO tracks (sha256, path, mtime_ns, size_bytes, date_added, last_seen_at) "
+            "VALUES ('k', '%s', %lld, %lld, '2026-01-01', '2026-01-01')", known,
+            (long long) st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec,
+            (long long) st.st_size);
+        sqlite3_exec(db_handle(db), sql, NULL, NULL, NULL);
+        struct scan_stats s = {0};
+        scan_run(db, root, &s);
+        char *sha = select_text(db, known, "sha256");
+        expect(sha && !strcmp(sha, "k") && track_repo_count(db) == 1,
+               "resident opus: a known original is kept, an unknown file ignored");
+        free(sha);
+        db_close(db);
+        unlink(dbp); free(dbp);
+        free(known); free(other); free(src);
+        rm_rf(root); free(root);
+    }
+
     return test_finish(__FILE__);
 }

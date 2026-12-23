@@ -19,6 +19,10 @@ struct scan_stats {
 
 /* Walk `library_root` once, syncing the tracks table to disk content.
  *
+ * Rows of missing files are removed, except when a folder could not be read
+ * (its files only look missing). A file that exists but cannot be read keeps
+ * its row.
+ *
  * Returns 0 on full success, 1 on partial (some hash_failed / parse_failed
  * but the run still produced a usable DB), -1 on hard error (root
  * inaccessible, db error). Stats always populated, even on error. */

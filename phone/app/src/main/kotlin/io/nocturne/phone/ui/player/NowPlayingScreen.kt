@@ -65,6 +65,7 @@ import androidx.media3.ui.compose.material3.buttons.ShuffleButton
 import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
 import androidx.media3.ui.compose.material3.indicator.ProgressSlider
 import io.nocturne.phone.player.PlayerViewModel
+import io.nocturne.phone.share.shareIntent
 import io.nocturne.phone.ui.browser.components.TrackActionsSheet
 import io.nocturne.phone.ui.theme.NocturneTheme
 
@@ -186,6 +187,20 @@ private fun NowPlayingBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
+                if (title.isNotEmpty()) {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Text(
+                        text = "share",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(role = Role.Button) {
+                                context.startActivity(shareIntent(context, artist, title))
+                            }
+                            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                    )
+                }
                 // Friction log. The heart's old slot; the mini player's
                 // long-press is reserved for hold-to-unpin.
                 Text(

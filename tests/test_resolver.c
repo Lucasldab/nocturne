@@ -20,6 +20,8 @@
  *  16. Sync eligibility: unsynced/rested/blacklisted tracks take no cap or
  *      bucket slots; an expired rest is eligible again.
  *  17. The default exploration seed differs from week to week.
+ *  21. Quick skips push a track down top_played; old, long and sub-second
+ *      skips do not.
  */
 
 #define _GNU_SOURCE
@@ -606,6 +608,57 @@ int main(int argc, char **argv)
         expect(resolver_run(db, &cfg, &m) == -1, "db error: resolve fails");
         config_free(&cfg);
         db_close(db); unlink(dbp); free(dbp);
+    }
+
+    /* 21. Each quick skip (1-30 s heard) takes one play off a track's
+     *     top_played score. One slot, two tracks: "skipped" has more plays,
+     *     so it holds the slot unless its skips count. */
+    {
+        static const struct { const char *at, *ms; int counts; const char *what; } cases[] = {
+            { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", "5000", 1,
+              "skips: quick skips push a track below one with fewer plays" },
+            { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", "30000", 0,
+              "skips: leaving after 30 s does not count" },
+            { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", "999", 0,
+              "skips: flicking past in under a second does not count" },
+            { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-91 days')", "5000", 0,
+              "skips: a skip is forgotten after 90 days" },
+            { "'2026-11-08T23:59:59Z'", "5000", 0,
+              "skips: those from before plays were logged fully do not count" },
+        };
+        for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+            char *dbp = tmp_db_path();
+            struct nocturne_db *db = db_open(dbp, NULL, NULL);
+            insert_track(db, "skipped", "/tmp/s.mp3", 1024, "2026-01-01T00:00:00Z");
+            insert_track(db, "steady", "/tmp/t.mp3", 1024, "2026-01-01T00:00:00Z");
+            for (int i = 0; i < 12; i++) {
+                char sql[512];
+                snprintf(sql, sizeof(sql),
+                    "INSERT INTO plays (sha256, played_at, played_ms, is_skip, src) VALUES "
+                    "('%s', strftime('%%Y-%%m-%%dT%%H:%%M:%%SZ','now','-1 day'), 200000, 0, 'phone-X')",
+                    i < 7 ? "skipped" : "steady");
+                exec_sql(db, sql);
+            }
+            for (int i = 0; i < 3; i++) {
+                char sql[512];
+                snprintf(sql, sizeof(sql),
+                    "INSERT INTO plays (sha256, played_at, played_ms, is_skip, src) VALUES "
+                    "('skipped', %s, %s, 1, 'phone-X')", cases[c].at, cases[c].ms);
+                exec_sql(db, sql);
+            }
+            struct nocturne_config cfg; config_default(&cfg);
+            for (size_t i = 0; i < cfg.buckets_n; i++) {
+                if (strcmp(cfg.buckets[i].name, "top_played")) continue;
+                cfg.buckets[i].count = 1;
+                cfg.buckets[i].window_days = 0;
+            }
+            struct manifest m;
+            resolver_run(db, &cfg, &m);
+            int i = resident_index(&m, cases[c].counts ? "steady" : "skipped");
+            expect(i >= 0 && bucket_in_track(&m.resident[i], "top_played"), cases[c].what);
+            manifest_free(&m); config_free(&cfg);
+            db_close(db); unlink(dbp); free(dbp);
+        }
     }
 
     return test_finish(__FILE__);

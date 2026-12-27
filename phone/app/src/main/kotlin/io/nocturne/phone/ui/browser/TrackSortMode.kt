@@ -6,7 +6,8 @@ package io.nocturne.phone.ui.browser
  *
  * - `Alphabetical` — case-insensitive title order (mirrors the DAO's
  *   `ORDER BY title COLLATE NOCASE` paged query). Default on first launch.
- * - `MostListened` — descending all-time per-track play count from the
+ * - `MostListened` — descending all-time play count minus recent quick
+ *   skips, from the
  *   local stats JSONL (`StatsAggregator.aggregate(.., allTime = true)`).
  * - `RecentlyListened` — descending per-track lastPlayedMs from the local
  *   stats JSONL.

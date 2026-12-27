@@ -353,6 +353,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                                 perTrackPlays = stats.perTrackPlays,
                                 perTrackLastTs = stats.perTrackLastTs,
                                 perTrackPinnedAt = pinnedAt,
+                                perTrackQuickSkips = stats.perTrackQuickSkips,
                             )
                         },
                     )

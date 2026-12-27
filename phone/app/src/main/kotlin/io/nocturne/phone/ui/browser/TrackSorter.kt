@@ -18,6 +18,9 @@ import io.nocturne.phone.data.db.entity.TrackEntity
  * @param tracks unsorted list (typically the result of `TrackDao.listAll()`).
  * @param mode sort mode to apply.
  * @param perTrackPlays trackId -> play count. Missing ids default to 0.
+ * @param perTrackQuickSkips trackId -> recent quick skips. Each takes one play
+ *   off in [TrackSortMode.MostListened], so a track that is only ever skipped
+ *   sorts below unplayed ones.
  * @param perTrackLastTs trackId -> last-play epoch-ms. Missing ids sort to
  *   the bottom (Long.MIN_VALUE so never-played tracks are last).
  * @param perTrackPinnedAt trackId -> pinnedAt epoch-ms (only consulted by
@@ -33,13 +36,16 @@ object TrackSorter {
         perTrackPlays: Map<String, Int> = emptyMap(),
         perTrackLastTs: Map<String, Long> = emptyMap(),
         perTrackPinnedAt: Map<String, Long> = emptyMap(),
+        perTrackQuickSkips: Map<String, Int> = emptyMap(),
     ): List<TrackEntity> {
         if (tracks.isEmpty()) return tracks
         val byTitle = compareBy<TrackEntity> { it.title.lowercase() }
         return when (mode) {
             TrackSortMode.Alphabetical -> tracks.sortedWith(byTitle)
             TrackSortMode.MostListened -> tracks.sortedWith(
-                compareByDescending<TrackEntity> { perTrackPlays[it.id] ?: 0 }
+                compareByDescending<TrackEntity> {
+                    (perTrackPlays[it.id] ?: 0) - (perTrackQuickSkips[it.id] ?: 0)
+                }
                     .thenByDescending { perTrackLastTs[it.id] ?: Long.MIN_VALUE }
                     .then(byTitle),
             )

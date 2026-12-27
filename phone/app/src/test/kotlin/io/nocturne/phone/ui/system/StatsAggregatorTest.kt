@@ -207,4 +207,42 @@ class StatsAggregatorTest {
             assertEquals(java.time.DayOfWeek.WEDNESDAY, v.heatmapDays[0])
         }
     }
+
+    @Test
+    fun quick_skips_count_from_one_to_thirty_seconds_for_ninety_days() {
+        val day = 86_400_000L
+        val later = LocalDateTime.of(2027, 1, 20, 12, 0, 0)
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+        val beforeFix = LocalDateTime.of(2026, 11, 8, 23, 0, 0)
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+        fun skip(id: String, ts: Long, ms: Long, kind: String = "skip") =
+            "{\"v\":1,\"ts\":$ts,\"kind\":\"$kind\",\"track\":\"$id\",\"played_ms\":$ms,\"duration_ms\":180000}"
+        val lines = listOf(
+            skip("quick", later - day, 1_000),
+            skip("quick", later - 2 * day, 29_999),
+            skip("flick", later - day, 999),
+            skip("long", later - day, 30_000),
+            skip("before-fix", beforeFix, 5_000),
+            skip("short-play", later - day, 20_000, kind = "play"),
+        )
+        val v = StatsAggregator.aggregate(lines.iterator(), later, ZoneOffset.UTC, allTime = true)
+        assertEquals(mapOf("quick" to 2), v.perTrackQuickSkips)
+
+        val muchLater = StatsAggregator.aggregate(
+            lines.iterator(), later + 100 * day, ZoneOffset.UTC, allTime = true,
+        )
+        assertEquals(emptyMap<String, Int>(), muchLater.perTrackQuickSkips)
+    }
+
+    @Test
+    fun quick_skips_follow_a_track_to_its_current_id() {
+        val later = LocalDateTime.of(2027, 1, 20, 12, 0, 0)
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+        val line = "{\"v\":1,\"ts\":${later - 1000},\"kind\":\"skip\",\"track\":\"old\",\"played_ms\":5000,\"duration_ms\":180000}"
+        val v = StatsAggregator.aggregate(
+            listOf(line).iterator(), later, ZoneOffset.UTC,
+            allTime = true, currentIds = mapOf("old" to "new"),
+        )
+        assertEquals(mapOf("new" to 1), v.perTrackQuickSkips)
+    }
 }

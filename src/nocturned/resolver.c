@@ -4,7 +4,7 @@
  * Six canonical buckets:
  *
  *   recent_adds (priority 5)   ORDER BY date_added DESC LIMIT count
- *   top_played  (priority 7)   COUNT(plays) DESC, phone-only, time-windowed
+ *   top_played  (priority 7)   plays minus quick skips, phone-only, time-windowed
  *   recent_plays(priority 6)   played_at DESC, phone-only, distinct sha256
  *   loved       (priority 8)   liked=1 ORDER BY updated_at DESC
  *   exploration (priority 2)   tracks with no phone plays, ranked by a
@@ -195,14 +195,26 @@ static const char *SQL_RECENT_ADDS =
     "WHERE" SYNC_ELIGIBLE("t.sha256")
     "ORDER BY t.date_added DESC, t.sha256 ASC LIMIT ?";
 
+/* A quick skip: left after 1-30 s heard. Under a second is flicking past to
+ * another song. Skips are forgotten after 90 days, and those before
+ * 2026-11-09 never count: the phone logged them but lost many plays then.
+ * The phone's "most" sort uses the same rule (StatsAggregator.kt). */
+#define QUICK_SKIP \
+    " is_skip=1 AND played_ms >= 1000 AND played_ms < 30000 " \
+    " AND CAST(strftime('%s', played_at) AS INTEGER) >= " \
+    "     MAX(1794182400, CAST(strftime('%s', 'now', '-90 days') AS INTEGER)) "
+
 static const char *SQL_TOP_PLAYED =
     "SELECT t.sha256, t.size_bytes FROM tracks t "
     "JOIN (SELECT sha256, COUNT(*) AS plays FROM plays "
     "      WHERE src LIKE 'phone-%' AND is_skip=0 "
     "        AND (?1=0 OR CAST(strftime('%s', played_at) AS INTEGER) >= ?1) "
     "      GROUP BY sha256) p ON p.sha256 = t.sha256 "
+    "LEFT JOIN (SELECT sha256, COUNT(*) AS skips FROM plays "
+    "           WHERE src LIKE 'phone-%' AND" QUICK_SKIP
+    "           GROUP BY sha256) k ON k.sha256 = t.sha256 "
     "WHERE" SYNC_ELIGIBLE("t.sha256")
-    "ORDER BY p.plays DESC, t.sha256 ASC LIMIT ?2";
+    "ORDER BY p.plays - COALESCE(k.skips, 0) DESC, t.sha256 ASC LIMIT ?2";
 
 static const char *SQL_RECENT_PLAYS =
     "SELECT t.sha256, t.size_bytes FROM tracks t "

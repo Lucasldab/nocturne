@@ -46,6 +46,8 @@ data class StatsView(
      * listened" sort mode.
      */
     val perTrackLastTs: Map<String, Long> = emptyMap(),
+    /** trackId -> recent quick skips, for the Tracks-tab "most" sort. */
+    val perTrackQuickSkips: Map<String, Int> = emptyMap(),
 ) {
     companion object {
         fun empty(windowStartMs: Long = 0L): StatsView = StatsView(
@@ -76,6 +78,14 @@ object StatsAggregator {
 
     private const val FUTURE_TOLERANCE_MS = 86_400_000L  // 1 day
 
+    // A quick skip: left after 1-30 s heard. Under a second is flicking past
+    // to another song. Skips are forgotten after 90 days, and those before
+    // 2026-11-09 never count: many plays were lost then, but no skips.
+    // The desktop's top_played bucket uses the same rule (resolver.c).
+    private val QUICK_SKIP_MS = 1_000L until 30_000L
+    private const val QUICK_SKIP_WINDOW_MS = 90L * 24L * 60L * 60L * 1000L
+    private const val QUICK_SKIPS_SINCE_MS = 1_794_182_400_000L
+
     fun aggregate(
         lines: Iterator<String>,
         nowMs: Long,
@@ -98,6 +108,8 @@ object StatsAggregator {
         val perTrack = HashMap<String, IntArray>()       // count
         val perTrackMs = HashMap<String, Long>()         // listened ms per track
         val perTrackLastTs = HashMap<String, Long>()     // last seen ts
+        val quickSkips = HashMap<String, Int>()
+        val quickSkipsSince = maxOf(QUICK_SKIPS_SINCE_MS, nowMs - QUICK_SKIP_WINDOW_MS)
         val unique = HashSet<String>()
         var playCount = 0
         var skipCount = 0
@@ -130,6 +142,9 @@ object StatsAggregator {
                         if (ev.ts > prevTs) perTrackLastTs[track] = ev.ts
                     } else {
                         skipCount += 1
+                        if (ev.playedMs in QUICK_SKIP_MS && ev.ts >= quickSkipsSince) {
+                            quickSkips[track] = (quickSkips[track] ?: 0) + 1
+                        }
                     }
                     // Time counts for skips too: it was listened to.
                     totalListenedMs += ev.playedMs
@@ -187,6 +202,7 @@ object StatsAggregator {
             windowStartMs = windowStartMs,
             heatmapDays = (6L downTo 0L).map { today.minusDays(it).dayOfWeek },
             perTrackLastTs = perTrackLastTs.toMap(),
+            perTrackQuickSkips = quickSkips,
         )
     }
 

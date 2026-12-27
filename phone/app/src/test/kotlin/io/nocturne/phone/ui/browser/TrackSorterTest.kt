@@ -82,6 +82,31 @@ class TrackSorterTest {
     }
 
     @Test
+    fun most_listened_takes_quick_skips_off_the_play_count() {
+        val a = mkTrack("a", "Alpha")
+        val b = mkTrack("b", "Bravo")
+        val sorted = TrackSorter.sort(
+            tracks = listOf(a, b),
+            mode = TrackSortMode.MostListened,
+            perTrackPlays = mapOf("a" to 5, "b" to 3),
+            perTrackQuickSkips = mapOf("a" to 3),
+        )
+        assertEquals(listOf("b", "a"), sorted.map { it.id })
+    }
+
+    @Test
+    fun most_listened_puts_only_skipped_tracks_below_unplayed_ones() {
+        val skipped = mkTrack("s", "Alpha")
+        val unplayed = mkTrack("u", "Bravo")
+        val sorted = TrackSorter.sort(
+            tracks = listOf(skipped, unplayed),
+            mode = TrackSortMode.MostListened,
+            perTrackQuickSkips = mapOf("s" to 1),
+        )
+        assertEquals(listOf("u", "s"), sorted.map { it.id })
+    }
+
+    @Test
     fun most_listened_tiebreak_falls_through_to_last_ts_then_title() {
         // A and B both have 3 plays; B was played more recently -> B first.
         val a = mkTrack("a", "Alpha")

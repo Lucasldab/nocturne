@@ -31,6 +31,10 @@ import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.nocturne.phone.ui.system.StatsAggregator
+import io.nocturne.phone.ui.system.loadPhoneStats
+import kotlinx.coroutines.Job
+import kotlin.random.Random
 
 /**
  * Media3 MediaSessionService.
@@ -293,6 +297,10 @@ class PlaybackService : MediaSessionService() {
                 if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
                 applyPendingRestore(player)
                 keepPlayNextNext(player)
+                if (newQueue && player.mediaItemCount > 0) {
+                    newQueue = false
+                    playSkippedLater(player)
+                }
                 enqueueSnapshot(player)
             }
 
@@ -417,6 +425,40 @@ class PlaybackService : MediaSessionService() {
         return if (order.size == itemCount) order else emptyList()
     }
 
+    // Set when the user starts a queue, until its items reach the player.
+    // A resumed queue does not set it: it keeps its saved order. Main thread.
+    private var newQueue = false
+    private var skipShuffleJob: Job? = null
+
+    /**
+     * Push often-skipped songs back in the new queue's shuffle order. Reading
+     * the play log takes a moment, so playback starts first and only songs
+     * after the current one move.
+     */
+    private fun playSkippedLater(player: ExoPlayer) {
+        skipShuffleJob?.cancel()
+        skipShuffleJob = serviceScope.launch {
+            val stats = runCatching {
+                loadPhoneStats(
+                    (application as NocturneApp).container,
+                    windowMs = StatsAggregator.QUICK_SKIP_WINDOW_MS,
+                )
+            }.getOrNull() ?: return@launch
+            withContext(Dispatchers.Main) {
+                val order = shufflePlayOrder(player.currentTimeline, player.mediaItemCount)
+                val later = SkipShuffle.reorder(order, player.currentMediaItemIndex, Random.Default) { i ->
+                    val item = player.getMediaItemAt(i)
+                    // Songs queued by hand play where they were put.
+                    if (item.queuedBy() != null) 0 else SkipShuffle.delay(
+                        plays = stats.perTrackPlays[item.mediaId] ?: 0,
+                        quickSkips = stats.perTrackQuickSkips[item.mediaId] ?: 0,
+                    )
+                } ?: return@withContext
+                player.setShuffleOrder(QueueShuffleOrder(later.toIntArray(), System.currentTimeMillis()))
+            }
+        }
+    }
+
     private var lastItemCount = 0
 
     /**
@@ -464,6 +506,17 @@ class PlaybackService : MediaSessionService() {
         private val trackDao: io.nocturne.phone.data.db.dao.TrackDao,
         private val syncPrefs: io.nocturne.phone.data.prefs.SyncPrefs,
     ) : MediaSession.Callback {
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            newQueue = true
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        }
 
         override fun onPlaybackResumption(
             mediaSession: MediaSession,

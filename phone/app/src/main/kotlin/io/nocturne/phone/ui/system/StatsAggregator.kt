@@ -83,7 +83,7 @@ object StatsAggregator {
     // 2026-11-09 never count: many plays were lost then, but no skips.
     // The desktop's top_played bucket uses the same rule (resolver.c).
     private val QUICK_SKIP_MS = 1_000L until 30_000L
-    private const val QUICK_SKIP_WINDOW_MS = 90L * 24L * 60L * 60L * 1000L
+    const val QUICK_SKIP_WINDOW_MS = 90L * 24L * 60L * 60L * 1000L
     private const val QUICK_SKIPS_SINCE_MS = 1_794_182_400_000L
 
     fun aggregate(

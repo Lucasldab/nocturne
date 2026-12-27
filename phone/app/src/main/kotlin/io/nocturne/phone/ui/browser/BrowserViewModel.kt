@@ -2,8 +2,6 @@ package io.nocturne.phone.ui.browser
 
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOf
-import androidx.core.net.toUri
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -13,12 +11,11 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.TrackIntents
-import io.nocturne.phone.data.catalog.TrackHistory
 import io.nocturne.phone.data.db.entity.AlbumEntity
 import io.nocturne.phone.data.db.entity.ArtistEntity
 import io.nocturne.phone.data.db.entity.GenreEntity
 import io.nocturne.phone.data.db.entity.TrackEntity
-import io.nocturne.phone.ui.system.StatsAggregator
+import io.nocturne.phone.ui.system.loadPhoneStats
 import io.nocturne.phone.ui.system.StatsView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -33,9 +30,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
 
 /**
  * Single ViewModel scoping all browser screens. Pager flows for the four axes
@@ -297,32 +291,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.syncPrefs.setTrackSortMode(mode) }
     }
 
-    /**
-     * Reads the local stats JSONL via the same SAF pattern SystemViewModel
-     * uses (kept private there).
-     *
-     * Returns [StatsView.empty] on any first-run failure (no SAF tree yet,
-     * stats dir missing, file missing) — the sort flow renders a
-     * dateAdded-and-title ordering in that case rather than throwing.
-     */
-    private suspend fun loadStatsView(): StatsView = withContext(Dispatchers.IO) {
-        val deviceId = container.syncPrefs.deviceId()
-        val uriStr = container.syncPrefs.metaTreeUri.first() ?: return@withContext StatsView.empty()
-        val tree = DocumentFile.fromTreeUri(container.appContext, uriStr.toUri())
-            ?: return@withContext StatsView.empty()
-        val statsDir = tree.findFile("stats") ?: return@withContext StatsView.empty()
-        val f = statsDir.findFile("phone-$deviceId.jsonl") ?: return@withContext StatsView.empty()
-        val lines = container.appContext.contentResolver.openInputStream(f.uri)?.use { ins ->
-            BufferedReader(InputStreamReader(ins, Charsets.UTF_8)).use { it.readLines() }
-        } ?: return@withContext StatsView.empty()
-        StatsAggregator.aggregate(
-            lines = lines.iterator(),
-            nowMs = System.currentTimeMillis(),
-            allTime = true,
-            currentIds = TrackHistory.load(container.appContext, uriStr).currentIds,
-        )
-    }
-
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val tracksSorted: StateFlow<List<TrackEntity>> =
         trackSortMode
@@ -335,7 +303,8 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                     // jump under the finger. The tracks stay live, so a
                     // finished download shows up while the list is open.
                     val stats = when (mode) {
-                        TrackSortMode.MostListened, TrackSortMode.RecentlyListened -> loadStatsView()
+                        TrackSortMode.MostListened, TrackSortMode.RecentlyListened ->
+                            loadPhoneStats(container)
                         else -> StatsView.empty()
                     }
                     val pinnedAt = if (mode == TrackSortMode.RecentlyDownloaded) {

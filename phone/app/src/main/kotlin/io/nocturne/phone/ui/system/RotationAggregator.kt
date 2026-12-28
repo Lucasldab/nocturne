@@ -12,7 +12,8 @@ import io.nocturne.phone.data.db.entity.TrackEntity
  * without touching the disk again.
  *
  * Canonical bucket order is locked to schema/manifest.schema.json:
- *   recent_adds, top_played, recent_plays, loved, exploration, manual_pins.
+ *   recent_adds, top_played, recent_plays, loved, exploration, manual_pins,
+ *   weekly_discovery.
  *
  * Forward compatibility: any unknown bucket id emitted by a future daemon is
  * appended after the canonical block in encounter order, with the raw id used
@@ -47,6 +48,7 @@ object RotationAggregator {
         "loved",
         "exploration",
         "manual_pins",
+        "weekly_discovery",
     )
     private val BUCKET_LABELS = mapOf(
         "recent_adds" to "recent adds",
@@ -55,6 +57,7 @@ object RotationAggregator {
         "loved" to "loved",
         "exploration" to "exploration",
         "manual_pins" to "manual pins",
+        "weekly_discovery" to "weekly discovery",
     )
 
     private class Acc(var count: Int = 0, var bytes: Long = 0L)

@@ -20,7 +20,8 @@
             "items": {
               "type": "string",
               "enum": ["recent_adds", "top_played", "recent_plays",
-                       "loved", "exploration", "manual_pins"]
+                       "loved", "exploration", "manual_pins",
+                       "weekly_discovery"]
             }
           }
         }

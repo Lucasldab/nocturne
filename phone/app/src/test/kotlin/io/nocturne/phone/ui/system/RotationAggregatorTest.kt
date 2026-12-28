@@ -119,6 +119,19 @@ class RotationAggregatorTest {
     }
 
     @Test
+    fun weekly_discovery_has_a_readable_label_and_comes_last() {
+        val manifest = ManifestJson(
+            v = 1,
+            generatedAt = "2026-12-28T00:00:00Z",
+            capBytes = 1_000L,
+            usedBytes = 0L,
+            resident = listOf(ResidentEntry("id1", listOf("weekly_discovery", "manual_pins"))),
+        )
+        val v = RotationAggregator.aggregate(manifest, emptyMap())
+        assertEquals(listOf("manual pins", "weekly discovery"), v.buckets.map { it.label })
+    }
+
+    @Test
     fun unknown_bucket_appended_after_canonical_with_raw_label() {
         val tracks = mapOf("id1" to track("id1", 100L), "id2" to track("id2", 200L))
         val manifest = ManifestJson(

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Score how energetic every track in the library sounds, 0 (calm) to 100 (heavy).
+"""Rank every track in the library by how energetic it sounds.
 
-Writes <meta>/energy.json: {"v": 1, "tracks": {<track id>: <0-100>}}.
+Writes <meta>/energy.json: {"v": 1, "tracks": {<track id>: <0-100 or null>}}.
+The number is the track's place in this library, 0 for the calmest and 100 for
+the heaviest, so 80 means heavier than about 80% of it. Raw scores bunch up in
+the middle; places are spread evenly. Tracks under a minute are mostly intros
+and interludes: they are null, and hold no place.
 
-Each score comes from the middle 90 seconds of the file: how loud it is, how
+The score behind it comes from the middle 90 seconds of the file: how loud it is, how
 the sound is spread from bass to treble, how much it moves, how dense it is,
 and how many hits per second. The weights were fitted to Spotify's published
 `energy` values for 494 tracks by 208 artists. On artists left out of the fit,
@@ -17,6 +21,9 @@ A track is measured once and remembered by id. A file that cannot be read is
 reported, left out, and tried again next time. Files are only rewritten when
 their content changes, so Syncthing stays quiet.
 
+Runs after every cycle (nocturne-cycle.service). Run it once by hand first: a
+whole library takes a while (3,500 tracks: about 20 minutes with --jobs 6).
+
 Usage: nocturne-energy [--jobs N]
   --jobs   tracks measured at once (default 2)
 
@@ -24,9 +31,10 @@ Needs ffmpeg, ffprobe and numpy (Debian: python3-numpy).
 
 Environment: NOCTURNE_META (~/sync/nocturne/meta),
 NOCTURNE_DB (~/.local/share/nocturne/nocturne.db),
-NOCTURNE_ENERGY (~/.local/share/nocturne/energy.json), the remembered scores
+NOCTURNE_ENERGY (~/.local/share/nocturne/energy.json), the remembered raw scores
 """
 import argparse
+import bisect
 import concurrent.futures
 import json
 import os
@@ -37,8 +45,9 @@ import sys
 
 import numpy as np
 
-VERSION = 1  # raise when the measurements or weights change: rescores everything
+VERSION = 2  # raise when the measurements or weights change: rescores everything
 
+SHORTEST = 60  # seconds
 RATE, FRAME, HOP = 22050, 1024, 512
 BANDS = ((30, 150), (150, 600), (600, 2500), (2500, 11025))  # Hz
 WINDOW = np.hanning(FRAME).astype(np.float32)
@@ -57,15 +66,19 @@ WEIGHT = np.array([0.05993, 0.03121, 0.006725, 0.02753, 0.0624, 0.03717, 0.02756
 BASE = 0.69259
 
 
-def decode(path):
-    """The middle 90 seconds as mono samples."""
+def length(path):
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
         capture_output=True, text=True)
     try:
-        start = max(0.0, float(probe.stdout) / 2 - 45)
+        return float(probe.stdout)
     except ValueError:
         raise ValueError("cannot read its length") from None
+
+
+def decode(path, seconds):
+    """The middle 90 seconds as mono samples."""
+    start = max(0.0, seconds / 2 - 45)
     out = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-ss", str(start), "-t", "90", "-i", path,
          "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"], capture_output=True)
@@ -100,8 +113,23 @@ def measure(x):
 
 
 def score(path):
-    energy = BASE + ((measure(decode(path)) - MEAN) / SPREAD) @ WEIGHT
-    return int(np.clip(round(float(energy) * 100), 0, 100))
+    """About 0 to 100, but not cut off at either end. None for a short track."""
+    seconds = length(path)
+    if seconds < SHORTEST:
+        return None
+    energy = BASE + ((measure(decode(path, seconds)) - MEAN) / SPREAD) @ WEIGHT
+    return round(float(energy) * 100, 2)
+
+
+def places(scores):
+    """Each score's place among all of them, 0 to 100; equal scores share one."""
+    order = sorted(s for s in scores.values() if s is not None)
+    last = max(1, len(order) - 1)
+
+    def place(s):
+        return round(50 * (bisect.bisect_left(order, s) + bisect.bisect_right(order, s) - 1) / last)
+
+    return {i: None if s is None else place(s) for i, s in scores.items()}
 
 
 def load(path):
@@ -154,8 +182,8 @@ def main():
                 write_if_changed(store, {"v": VERSION, "tracks": scores})
 
     write_if_changed(store, {"v": VERSION, "tracks": scores})
-    write_if_changed(meta / "energy.json", {"v": 1, "tracks": scores})
-    print(f"nocturne-energy: {len(todo) - failed} measured, {failed} skipped, {len(scores)} scored in all")
+    write_if_changed(meta / "energy.json", {"v": 1, "tracks": places(scores)})
+    print(f"nocturne-energy: {len(todo) - failed} measured, {failed} skipped, {len(scores)} known in all")
 
 
 if __name__ == "__main__":

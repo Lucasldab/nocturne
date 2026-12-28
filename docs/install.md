@@ -193,7 +193,8 @@ The units are in `config/systemd/user/`, and
 ```sh
 mkdir -p ~/.config/systemd/user ~/.local/bin
 install -m 0644 config/systemd/user/*.{service,timer,path} ~/.config/systemd/user/
-install -m 0755 config/bin/nocturne-cycle-run config/bin/nocturne-pin-cycle-runner config/bin/nocturne-track-history ~/.local/bin/
+install -m 0755 config/bin/nocturne-cycle-run config/bin/nocturne-pin-cycle-runner config/bin/nocturne-track-history config/bin/nocturne-energy ~/.local/bin/
+~/.local/bin/nocturne-energy --jobs 4     # first run scores the whole library; needs python3-numpy
 systemctl --user daemon-reload
 systemctl --user enable --now \
     nocturne-watch.service \

@@ -95,6 +95,9 @@ app and is not normative here — the ingester treats them only as labels.
 
 ### 4.2 Like events (`likes-phone-<deviceid>.jsonl`)
 
+The phone app no longer writes these (it has no like button). The ingester
+still reads them, so older files keep counting.
+
 ```json
 {"v":1,"ts":1745679200000,"unit":"track","id":"<sha256>","liked":true}
 {"v":1,"ts":1745679400000,"unit":"track","id":"<sha256>","liked":false}

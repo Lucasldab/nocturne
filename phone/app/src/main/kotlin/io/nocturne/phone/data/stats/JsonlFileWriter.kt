@@ -20,7 +20,7 @@ import java.io.IOException
 /**
  * Single shared SAF append+fsync writer.
  *
- * StatsWriter / LikesWriter / PinsWriter are thin per-kind wrappers around
+ * StatsWriter / PinsWriter are thin per-kind wrappers around
  * this class. Sharing one implementation eliminates byte-shape divergence.
  *
  * Spec discipline (docs/jsonl-spec.md §5, §6):

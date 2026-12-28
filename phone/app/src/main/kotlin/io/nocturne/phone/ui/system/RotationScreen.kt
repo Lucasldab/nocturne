@@ -33,10 +33,7 @@ import io.nocturne.phone.data.AppContainer
  * Rotation / smart-buckets dashboard, an inline utility-mode content slot
  * (no Scaffold / TopAppBar / back-button — the BrowserRoot shell owns chrome).
  *
- * Renders bucket-bar (proportional fill) + per-bucket rows + an honest
- * empty state for "recent rotations" — the daemon's rotation log is not
- * surfaced on-device by design (the phone never talks to the daemon
- * directly), so we don't fake one.
+ * Renders bucket-bar (proportional fill) + per-bucket rows.
  */
 @Composable
 fun RotationScreen(container: AppContainer) {
@@ -94,14 +91,6 @@ fun RotationScreen(container: AppContainer) {
                 totalBytes = view.totalUsedBytes.coerceAtLeast(1L),
             )
         }
-
-        SectionHeader("recent rotations")
-        Text(
-            text = "rotation log not surfaced on phone",
-            style = monoStyle(12),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
     }
 }
 

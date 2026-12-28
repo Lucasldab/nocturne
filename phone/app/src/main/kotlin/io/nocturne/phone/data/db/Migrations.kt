@@ -28,7 +28,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 /**
  * v=3 -> v=4: single atomic migration adding
  *   (a) `pinned` column to existing `pins` table — unpin tombstone support
- *   (b) new `likes` table — drained by LikesWriter
+ *   (b) new `likes` table (dropped again in v=6)
  *
  * Why a single migration: atomic schema bump means one migration test
  * instead of two; LWW semantics align with the spec (row presence + column
@@ -89,5 +89,15 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
             )
             """.trimIndent(),
         )
+    }
+}
+
+/**
+ * v=5 -> v=6: drop the `likes` table. The app never had a like button that
+ * stayed; pins do that job. Every other table is left alone.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("DROP TABLE IF EXISTS `likes`")
     }
 }

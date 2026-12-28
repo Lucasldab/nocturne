@@ -129,4 +129,12 @@ class ByteShapeGoldenTest {
         )
         assertEquals(expected, json.encodeToString(GapEvent.serializer(), event))
     }
+
+    @Test fun statsLine_in_a_vibe_mix_ends_with_the_mix() {
+        val event = StatsEvent(v = 1, ts = 1L, kind = "skip", track = "t", playedMs = 2L, durationMs = 3L, mix = "vibe")
+        assertEquals(
+            """{"v":1,"ts":1,"kind":"skip","track":"t","played_ms":2,"duration_ms":3,"mix":"vibe"}""",
+            json.encodeToString(StatsEvent.serializer(), event),
+        )
+    }
 }

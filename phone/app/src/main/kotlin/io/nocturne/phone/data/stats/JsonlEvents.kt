@@ -27,7 +27,13 @@ data class StatsEvent(
     val track: String,                                 // 64-char lowercase hex sha256
     @SerialName("played_ms") val playedMs: Long,
     @SerialName("duration_ms") val durationMs: Long,
-)
+    /** [MIX_VIBE] for a song from a vibe mix. Left out of the line when null. */
+    val mix: String? = null,
+) {
+    companion object {
+        const val MIX_VIBE = "vibe"
+    }
+}
 
 @Serializable
 data class PinEvent(

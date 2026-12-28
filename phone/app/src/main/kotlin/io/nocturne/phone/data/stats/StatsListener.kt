@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import io.nocturne.phone.player.isVibe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -60,7 +61,7 @@ class StatsListener(
                 // announces the item, so open its listen here.
                 if (tracker.openTrackId == null) tracker.onItemStarted(current)
             }
-            Player.STATE_ENDED -> emit(tracker.onEnded(current))
+            Player.STATE_ENDED -> emit(tracker.onEnded(current), player.currentMediaItem)
             Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
         }
     }
@@ -99,11 +100,13 @@ class StatsListener(
                 newMediaItemIndex = newPosition.mediaItemIndex,
                 oldTrackId = oldPosition.mediaItem?.mediaId,
             ),
+            oldPosition.mediaItem,
         )
     }
 
-    private fun emit(decision: Emission?) {
+    private fun emit(decision: Emission?, item: MediaItem?) {
         decision ?: return
+        val mix = if (item?.isVibe() == true) StatsEvent.MIX_VIBE else null
         scope.launch {
             writer.record(
                 track = decision.trackId,
@@ -111,6 +114,7 @@ class StatsListener(
                 durationMs = decision.durationMs,
                 kind = decision.kind,
                 tsMs = nowMs(),
+                mix = mix,
             )
         }
     }

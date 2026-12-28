@@ -37,7 +37,8 @@ import kotlinx.coroutines.launch
  * Confirm dialog uses the same mono typography (no Material titleLarge/
  * bodyLarge defaults that look out of place against the rest of the app).
  *
- * Two actions:
+ * Actions:
+ *   $ vibe shuffle           — play this song, then others like it.
  *   $ unpin & unload         — clear pin + drop resident copy. Reversible.
  *   $ delete (didn't like)   — confirm → archive + resident files nuked,
  *                               sha blacklisted, DB rows dropped. Permanent.
@@ -50,6 +51,8 @@ fun TrackActionsSheet(
     onUnsync: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    /** Null hides the row: albums, and songs that are not on the phone. */
+    onVibeMix: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
@@ -84,6 +87,20 @@ fun TrackActionsSheet(
             )
 
             DividerLine()
+
+            if (onVibeMix != null) {
+                CommandRow(
+                    command = "vibe shuffle",
+                    hint = "this song, then others like it",
+                    onClick = {
+                        scope.launch { sheetState.hide() }
+                        onVibeMix()
+                        onDismiss()
+                    },
+                )
+
+                DividerLine()
+            }
 
             CommandRow(
                 command = "unpin & unload",

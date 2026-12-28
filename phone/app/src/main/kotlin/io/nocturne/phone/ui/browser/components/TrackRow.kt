@@ -159,12 +159,14 @@ fun TrackRow(
     }
 
     if (showActionsSheet) {
+        val startVibeMix = LocalVibeMix.current
         TrackActionsSheet(
             displayName = "${track.title} — ${track.artist.firstOrNull() ?: ""}",
             isAlbum = false,
             onUnsync = onUnsync,
             onDelete = onDelete,
             onDismiss = { showActionsSheet = false },
+            onVibeMix = if (track.isResident) ({ startVibeMix(track.id) }) else null,
         )
     }
 }

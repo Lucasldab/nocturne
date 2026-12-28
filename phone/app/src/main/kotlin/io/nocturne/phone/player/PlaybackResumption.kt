@@ -71,7 +71,8 @@ object PlaybackResumption {
             // only thing standing between a stale snapshot and ExoPlayer
             // hitting a file that is no longer on the phone.
             if (!entity.isResident) continue
-            resolved.add(Pair(originalIdx, entity.toMediaItem(musicTreeUri = musicTreeUri)))
+            val item = entity.toMediaItem(musicTreeUri = musicTreeUri)
+            resolved.add(Pair(originalIdx, if (originalIdx in saved.vibe) item.markVibe() else item))
         }
 
         if (resolved.isEmpty()) {

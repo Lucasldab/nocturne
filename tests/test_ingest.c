@@ -207,6 +207,40 @@ static void test_single_play(void)
     db_close(db); unlink(dbp); free(dbp); rm_rf(meta); free(meta);
 }
 
+/* "mix":"vibe" is optional. A skip in a vibe mix is stored apart from other
+ * skips; a play is a play. Unknown mixes count as normal. */
+static void test_vibe_mix(void)
+{
+    char *meta = make_tmp_meta();
+    char *dbp  = make_tmp_dbpath();
+    struct nocturne_db *db = db_open(dbp, NULL, NULL);
+    insert_track(db, SHA_A);
+
+    static const char *const ends[] = {
+        "\"kind\":\"skip\",\"mix\":\"vibe\"", "\"kind\":\"play\",\"mix\":\"vibe\"",
+        "\"kind\":\"skip\"", "\"kind\":\"skip\",\"mix\":\"other\"", "\"kind\":\"skip\",\"mix\":7",
+    };
+    char path[512], buf[2048];
+    size_t n = 0;
+    snprintf(path, sizeof(path), "%s/stats/phone-T1.jsonl", meta);
+    for (int i = 0; i < 5; i++)
+        n += (size_t) snprintf(buf + n, sizeof(buf) - n,
+            "{\"v\":1,\"ts\":%lld,\"track\":\"%s\",\"played_ms\":5000,\"duration_ms\":237000,%s}\n",
+            1745678910123LL + i, SHA_A, ends[i]);
+    write_file(path, buf);
+
+    struct ingest_stats st = {0};
+    expect(ingest_run(db, meta, &st, 0) == 0 && st.plays_inserted == 5, "vibe: all five lines are kept");
+    expect(select_int(db, "SELECT COUNT(*) FROM plays WHERE event_kind='vibe_skip' AND is_skip=1 "
+                          "AND ts=1745678910123") == 1, "vibe: a skip in a vibe mix is marked");
+    expect(select_int(db, "SELECT COUNT(*) FROM plays WHERE event_kind='play' AND is_skip=0") == 1,
+           "vibe: a play in a vibe mix is a normal play");
+    expect(select_int(db, "SELECT COUNT(*) FROM plays WHERE event_kind='skip' AND is_skip=1") == 3,
+           "vibe: other skips stay normal skips");
+
+    db_close(db); unlink(dbp); free(dbp); rm_rf(meta); free(meta);
+}
+
 static void test_multi_play_two_files(void)
 {
     char *meta = make_tmp_meta();
@@ -981,6 +1015,7 @@ int main(int argc, char **argv)
 
     test_empty_meta();
     test_single_play();
+    test_vibe_mix();
     test_multi_play_two_files();
     test_lww_like_unlike_same_file();
     test_lww_cross_file();

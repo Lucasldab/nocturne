@@ -124,4 +124,19 @@ class PlaybackResumptionTest {
         assertNull(PlaybackResumption.remapShuffleOrder(listOf(0, 1, 3), 3, kept))
         assertNull(PlaybackResumption.remapShuffleOrder(emptyList(), 0, emptyList()))
     }
+
+    @Test
+    fun a_resumed_vibe_mix_is_still_one_even_after_a_song_is_gone() = runTest {
+        val tracks = knownAccentFixture()
+        db.trackDao().insertAll(tracks)
+        val saved = SavedQueue(
+            mediaIds = listOf("gone") + tracks.take(3).map { it.id },
+            currentIndex = 1,
+            vibe = listOf(0, 1, 3),
+        )
+
+        val r = PlaybackResumption.restore(saved, db.trackDao())
+
+        assertEquals(listOf(true, false, true), r.items.mediaItems.map { it.isVibe() })
+    }
 }

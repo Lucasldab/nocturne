@@ -198,9 +198,11 @@ static const char *SQL_RECENT_ADDS =
 /* A quick skip: left after 1-30 s heard. Under a second is flicking past to
  * another song. Skips are forgotten after 90 days, and those before
  * 2026-11-09 never count: the phone logged them but lost many plays then.
+ * A skip in a vibe mix means "wrong mood" and never counts either.
  * The phone's "most" sort uses the same rule (StatsAggregator.kt). */
 #define QUICK_SKIP \
-    " is_skip=1 AND played_ms >= 1000 AND played_ms < 30000 " \
+    " is_skip=1 AND event_kind <> 'vibe_skip' " \
+    " AND played_ms >= 1000 AND played_ms < 30000 " \
     " AND CAST(strftime('%s', played_at) AS INTEGER) >= " \
     "     MAX(1794182400, CAST(strftime('%s', 'now', '-90 days') AS INTEGER)) "
 

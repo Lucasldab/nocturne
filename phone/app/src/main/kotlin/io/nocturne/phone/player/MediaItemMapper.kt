@@ -76,9 +76,14 @@ fun TrackEntity.toMediaItem(
 }
 
 /** Copy of this item tagged as hand-queued ([QueueOps.EXTRA_QUEUED_BY]). */
-fun MediaItem.markQueued(queuedBy: String): MediaItem {
-    val extras = android.os.Bundle(mediaMetadata.extras ?: android.os.Bundle())
-    extras.putString(QueueOps.EXTRA_QUEUED_BY, queuedBy)
+fun MediaItem.markQueued(queuedBy: String): MediaItem =
+    withExtras { putString(QueueOps.EXTRA_QUEUED_BY, queuedBy) }
+
+/** Copy of this item tagged as part of a vibe mix ([QueueOps.EXTRA_VIBE]). */
+fun MediaItem.markVibe(): MediaItem = withExtras { putBoolean(QueueOps.EXTRA_VIBE, true) }
+
+private fun MediaItem.withExtras(change: android.os.Bundle.() -> Unit): MediaItem {
+    val extras = android.os.Bundle(mediaMetadata.extras ?: android.os.Bundle()).apply(change)
     return buildUpon()
         .setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build())
         .build()
@@ -89,3 +94,6 @@ fun MediaItem.queuedBy(): String? = mediaMetadata.extras?.getString(QueueOps.EXT
 
 /** Per-entry id set by [toMediaItem]; null for items built elsewhere. */
 fun MediaItem.entryId(): String? = mediaMetadata.extras?.getString(QueueOps.EXTRA_ENTRY_ID)
+
+/** Whether a vibe mix put this item in the queue. */
+fun MediaItem.isVibe(): Boolean = mediaMetadata.extras?.getBoolean(QueueOps.EXTRA_VIBE) == true

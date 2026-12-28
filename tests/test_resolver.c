@@ -20,7 +20,7 @@
  *  16. Sync eligibility: unsynced/rested/blacklisted tracks take no cap or
  *      bucket slots; an expired rest is eligible again.
  *  17. The default exploration seed differs from week to week.
- *  21. Quick skips push a track down top_played; old, long and sub-second
+ *  21. Quick skips push a track down top_played; old, long, sub-second and vibe-mix
  *      skips do not.
  */
 
@@ -614,17 +614,19 @@ int main(int argc, char **argv)
      *     top_played score. One slot, two tracks: "skipped" has more plays,
      *     so it holds the slot unless its skips count. */
     {
-        static const struct { const char *at, *ms; int counts; const char *what; } cases[] = {
+        static const struct { const char *at, *ms; int counts; const char *what, *kind; } cases[] = {
             { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", "5000", 1,
-              "skips: quick skips push a track below one with fewer plays" },
+              "skips: quick skips push a track below one with fewer plays", "skip" },
             { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", "30000", 0,
-              "skips: leaving after 30 s does not count" },
+              "skips: leaving after 30 s does not count", "skip" },
             { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", "999", 0,
-              "skips: flicking past in under a second does not count" },
+              "skips: flicking past in under a second does not count", "skip" },
             { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-91 days')", "5000", 0,
-              "skips: a skip is forgotten after 90 days" },
+              "skips: a skip is forgotten after 90 days", "skip" },
             { "'2026-11-08T23:59:59Z'", "5000", 0,
-              "skips: those from before plays were logged fully do not count" },
+              "skips: those from before plays were logged fully do not count", "skip" },
+            { "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", "5000", 0,
+              "skips: one in a vibe mix does not count", "vibe_skip" },
         };
         for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
             char *dbp = tmp_db_path();
@@ -642,8 +644,9 @@ int main(int argc, char **argv)
             for (int i = 0; i < 3; i++) {
                 char sql[512];
                 snprintf(sql, sizeof(sql),
-                    "INSERT INTO plays (sha256, played_at, played_ms, is_skip, src) VALUES "
-                    "('skipped', %s, %s, 1, 'phone-X')", cases[c].at, cases[c].ms);
+                    "INSERT INTO plays (sha256, played_at, played_ms, is_skip, src, event_kind) VALUES "
+                    "('skipped', %s, %s, 1, 'phone-X', '%s')", cases[c].at, cases[c].ms,
+                    cases[c].kind);
                 exec_sql(db, sql);
             }
             struct nocturne_config cfg; config_default(&cfg);

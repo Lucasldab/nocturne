@@ -61,6 +61,7 @@ import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
 import androidx.media3.ui.compose.material3.indicator.ProgressSlider
 import io.nocturne.phone.player.PlayerViewModel
 import io.nocturne.phone.share.shareIntent
+import io.nocturne.phone.ui.browser.components.LocalVibeMix
 import io.nocturne.phone.ui.browser.components.TrackActionsSheet
 import io.nocturne.phone.ui.theme.NocturneTheme
 
@@ -293,12 +294,14 @@ private fun NowPlayingBody(
             )
 
             queueSheetTrack?.let { (id, title) ->
+                val startVibeMix = LocalVibeMix.current
                 TrackActionsSheet(
                     displayName = title,
                     isAlbum = false,
                     onUnsync = { playerVm.unsyncTrack(id) },
                     onDelete = { playerVm.deleteTrack(id) },
                     onDismiss = { queueSheetTrack = null },
+                    onVibeMix = { startVibeMix(id) },
                 )
             }
         }

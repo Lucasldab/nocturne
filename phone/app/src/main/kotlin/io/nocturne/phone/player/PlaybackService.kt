@@ -299,7 +299,14 @@ class PlaybackService : MediaSessionService() {
                 keepPlayNextNext(player)
                 if (newQueue && player.mediaItemCount > 0) {
                     newQueue = false
-                    playSkippedLater(player)
+                    // A vibe mix comes in its play order, with shuffle on too.
+                    if (player.getMediaItemAt(0).isVibe()) {
+                        skipShuffleJob?.cancel()
+                        val order = IntArray(player.mediaItemCount) { it }
+                        player.setShuffleOrder(QueueShuffleOrder(order, System.currentTimeMillis()))
+                    } else {
+                        playSkippedLater(player)
+                    }
                 }
                 enqueueSnapshot(player)
             }
@@ -401,6 +408,7 @@ class PlaybackService : MediaSessionService() {
             shuffleMode = player.shuffleModeEnabled,
             repeatMode = player.repeatMode,
             shuffleOrder = shufflePlayOrder(player.currentTimeline, mediaIds.size),
+            vibe = mediaIds.indices.filter { player.getMediaItemAt(it).isVibe() },
         )
         // trySend on CONFLATED channel: never blocks, never returns false
         // (oldest pending is replaced). Safe to call from main thread.

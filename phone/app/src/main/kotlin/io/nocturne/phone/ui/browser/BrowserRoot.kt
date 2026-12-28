@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import io.nocturne.phone.ui.browser.components.LocalVibeMix
 import io.nocturne.phone.ui.browser.components.NocturneBottomNav
 import io.nocturne.phone.ui.gap.GapSheet
 import io.nocturne.phone.ui.player.MiniPlayer
@@ -132,6 +133,17 @@ fun BrowserRoot(
     // overlay state, not a navigation destination.
     BackHandler(enabled = inUtility) { inUtility = false }
 
+    // Hold a song anywhere, then "vibe shuffle".
+    val startVibeMix: (String) -> Unit = { trackId ->
+        showSearch = false
+        inUtility = false
+        requestPlay {
+            playerVm.playVibe(trackId)
+            nav.navigate(Routes.NOW_PLAYING) { launchSingleTop = true }
+        }
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(LocalVibeMix provides startVibeMix) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Track the active route so we can hide the bottom-bar (nav + mini-player)
         // on the NowPlaying / detail screens that own their own bottom chrome.
@@ -495,6 +507,7 @@ fun BrowserRoot(
                 onDismiss = { showGapSheet = false },
             )
         }
+    }
     }
 }
 

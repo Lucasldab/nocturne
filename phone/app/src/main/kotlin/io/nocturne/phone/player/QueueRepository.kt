@@ -48,6 +48,8 @@ data class SavedQueue(
      * plays next. Empty = unknown (pre-field blob).
      */
     val shuffleOrder: List<Int> = emptyList(),
+    /** Indices into [mediaIds] of the songs a vibe mix queued. */
+    val vibe: List<Int> = emptyList(),
 ) {
     companion object {
         const val SCHEMA_VERSION: Int = 1

@@ -77,8 +77,10 @@ fun HomeScreen(
                 }
             }
         }
-        if (picks.isEmpty() && !state.loading) {
+        if (state.pickIds.isEmpty() && !state.loading) {
             item { Hint(state.note ?: "no picks yet — discovery runs Mondays") }
+        } else if (picks.isEmpty() && all.isNotEmpty()) {
+            item { Hint("${state.pickIds.size} songs on their way to the phone") }
         }
         items(picks, key = { "pick:${it.id}" }, contentType = { "track" }) { t ->
             TrackRow(

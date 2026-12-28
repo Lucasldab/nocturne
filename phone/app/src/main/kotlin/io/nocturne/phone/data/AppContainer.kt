@@ -11,13 +11,13 @@ import io.nocturne.phone.data.catalog.CatalogImporter
 import io.nocturne.phone.data.db.MIGRATION_2_3
 import io.nocturne.phone.data.db.MIGRATION_3_4
 import io.nocturne.phone.data.db.MIGRATION_4_5
+import io.nocturne.phone.data.db.MIGRATION_5_6
 import io.nocturne.phone.data.db.NocturneDatabase
 import io.nocturne.phone.data.prefs.SyncPrefs
 import io.nocturne.phone.data.stats.ActionsWriter
 import io.nocturne.phone.data.stats.DownloadsWriter
 import io.nocturne.phone.data.stats.GapsWriter
 import io.nocturne.phone.data.stats.JsonlFileWriter
-import io.nocturne.phone.data.stats.LikesWriter
 import io.nocturne.phone.data.stats.PinsWriter
 import io.nocturne.phone.data.stats.StatsWriter
 import io.nocturne.phone.data.sync.DownloadStatusReader
@@ -46,9 +46,9 @@ class AppContainer(
             NocturneDatabase::class.java,
             "nocturne.db",
         )
-            // Pins and likes are user-generated state. Use explicit Migration objects;
+            // Pins are user-generated state. Use explicit Migration objects;
             // destructive migration would silently wipe them on a schema bump.
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
     }
 
@@ -66,15 +66,10 @@ class AppContainer(
     // Play/skip JSONL emitter (`stats/phone-<deviceid>.jsonl`).
     val statsWriter: StatsWriter by lazy { StatsWriter(syncPrefs, jsonlFileWriter) }
 
-    // Pin + like JSONL drains. PinsWriter walks the pins table, LikesWriter walks the likes table; both
-    // emit one JSONL line per unsynced row to top-level metaDir paths
-    // (pins-phone-<deviceid>.jsonl / likes-phone-<deviceid>.jsonl). Triggered
-    // from PlaybackService.onCreate and (for likes) directly from UI toggles.
+    // Emits one JSONL line per unsynced row of the pins table, to
+    // pins-phone-<deviceid>.jsonl at the top level of metaDir.
     val pinsWriter: PinsWriter by lazy {
         PinsWriter(db.pinDao(), syncPrefs, jsonlFileWriter)
-    }
-    val likesWriter: LikesWriter by lazy {
-        LikesWriter(db.likeDao(), syncPrefs, jsonlFileWriter)
     }
 
     // Long-press unsync/delete fire-and-forget writer. Phone UI calls

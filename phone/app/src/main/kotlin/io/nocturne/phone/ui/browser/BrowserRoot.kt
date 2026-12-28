@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import io.nocturne.phone.ui.browser.components.LocalVibeMix
 import io.nocturne.phone.ui.browser.components.NocturneBottomNav
 import io.nocturne.phone.ui.gap.GapSheet
 import io.nocturne.phone.ui.player.MiniPlayer
@@ -63,7 +64,7 @@ import io.nocturne.phone.ui.system.SyncScreen
 import io.nocturne.phone.ui.system.UtilityBar
 
 /**
- * Top-level browser surface. Hosts the four-tab NavigationBar plus detail
+ * Top-level browser surface. Hosts the three-tab bottom bar plus detail
  * destinations. AppRoot mounts this once it has confirmed metaTreeUri is
  * persisted AND the DB has at least one track.
  */
@@ -119,12 +120,12 @@ fun BrowserRoot(
     // once the snackbar goes away without undo.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     val snackScope = androidx.compose.runtime.rememberCoroutineScope()
-    // Friction log: non-null = sheet open, holding the `screen` value to log.
-    var gapScreen by rememberSaveable { mutableStateOf<String?>(null) }
+    // Friction log, opened from the app's launcher shortcut.
+    var showGapSheet by rememberSaveable { mutableStateOf(false) }
     val gapRequested by container.gapRequests.collectAsStateWithLifecycle()
     LaunchedEffect(gapRequested) {
         if (gapRequested) {
-            gapScreen = "launcher"
+            showGapSheet = true
             container.gapRequests.value = false
         }
     }
@@ -132,6 +133,17 @@ fun BrowserRoot(
     // overlay state, not a navigation destination.
     BackHandler(enabled = inUtility) { inUtility = false }
 
+    // Hold a song anywhere, then "vibe shuffle".
+    val startVibeMix: (String) -> Unit = { trackId ->
+        showSearch = false
+        inUtility = false
+        requestPlay {
+            playerVm.playVibe(trackId)
+            nav.navigate(Routes.NOW_PLAYING) { launchSingleTop = true }
+        }
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(LocalVibeMix provides startVibeMix) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Track the active route so we can hide the bottom-bar (nav + mini-player)
         // on the NowPlaying / detail screens that own their own bottom chrome.
@@ -317,17 +329,20 @@ fun BrowserRoot(
                     // navigation into detail screens (album / artist detail).
                     val activeTabRoute: String? = when {
                         currentRoute == Routes.HOME -> Routes.HOME
-                        currentRoute == Routes.ALBUMS -> Routes.ALBUMS
-                        currentRoute == Routes.ARTISTS -> Routes.ARTISTS
                         currentRoute == Routes.TRACKS -> Routes.TRACKS
-                        currentRoute == Routes.GENRES -> Routes.GENRES
-                        currentRoute == Routes.ALBUM_DETAIL_PATTERN -> Routes.ALBUMS
-                        currentRoute == Routes.ARTIST_DETAIL_PATTERN -> Routes.ARTISTS
+                        currentRoute == Routes.LIBRARY -> Routes.LIBRARY
+                        currentRoute == Routes.ALBUM_DETAIL_PATTERN -> Routes.LIBRARY
+                        currentRoute == Routes.ARTIST_DETAIL_PATTERN -> Routes.LIBRARY
+                        currentRoute == Routes.GENRE_DETAIL_PATTERN -> Routes.LIBRARY
                         else -> null
                     }
                     NocturneBottomNav(
                         activeRoute = activeTabRoute,
                         onTab = { route ->
+                            // On a page inside this tab: back to the tab itself.
+                            if (route == activeTabRoute && nav.popBackStack(route, inclusive = false)) {
+                                return@NocturneBottomNav
+                            }
                             nav.navigate(route) {
                                 popUpTo(nav.graph.findStartDestination().id) {
                                     saveState = true
@@ -370,20 +385,28 @@ fun BrowserRoot(
                 composable(Routes.HOME) {
                     HomeScreen(viewModel(factory = HomeVMFactory(container)))
                 }
-                composable(Routes.ALBUMS) {
-                    AlbumsScreen(
-                        vm,
-                        onNavigate = { id -> nav.navigate(Routes.albumDetail(id)) },
-                        container = container,
-                        onPlayNextAlbum = playNextAlbum,
-                        onAddAlbumToQueue = enqueueAlbum,
-                    )
-                }
-                composable(Routes.ARTISTS) {
-                    ArtistsScreen(
-                        vm,
-                        onNavigate = { id -> nav.navigate(Routes.artistDetail(id)) },
-                        container = container,
+                composable(Routes.LIBRARY) {
+                    LibraryScreen(
+                        vm = vm,
+                        albums = {
+                            AlbumsScreen(
+                                vm,
+                                onNavigate = { id -> nav.navigate(Routes.albumDetail(id)) },
+                                container = container,
+                                onPlayNextAlbum = playNextAlbum,
+                                onAddAlbumToQueue = enqueueAlbum,
+                            )
+                        },
+                        artists = {
+                            ArtistsScreen(
+                                vm,
+                                onNavigate = { id -> nav.navigate(Routes.artistDetail(id)) },
+                                container = container,
+                            )
+                        },
+                        genres = {
+                            GenresScreen(vm, onOpen = { page -> nav.navigate(Routes.genreDetail(page)) })
+                        },
                     )
                 }
                 composable(Routes.TRACKS) {
@@ -403,7 +426,34 @@ fun BrowserRoot(
                         container = container,
                     )
                 }
-                composable(Routes.GENRES) { GenresScreen(vm) }
+                composable(
+                    route = Routes.GENRE_DETAIL_PATTERN,
+                    arguments = listOf(
+                        navArgument("name") { type = NavType.StringType },
+                        navArgument("family") { type = NavType.BoolType },
+                    ),
+                ) { entry ->
+                    val name = entry.arguments?.getString("name") ?: return@composable
+                    GenreDetailScreen(
+                        page = GenrePage(name, entry.arguments?.getBoolean("family") == true),
+                        vm = vm,
+                        onBack = { nav.popBackStack() },
+                        onTrackTap = { track, shown ->
+                            requestPlay {
+                                playerVm.playFromList(shown, track)
+                                nav.navigate(Routes.NOW_PLAYING)
+                            }
+                        },
+                        onShuffle = { tracks ->
+                            requestPlay {
+                                playerVm.playShuffled(tracks)
+                                nav.navigate(Routes.NOW_PLAYING)
+                            }
+                        },
+                        onPlayNext = playNextWithToast,
+                        onAddToQueue = enqueueWithToast,
+                    )
+                }
                 composable(
                     route = Routes.ALBUM_DETAIL_PATTERN,
                     arguments = listOf(navArgument("albumId") { type = NavType.StringType }),
@@ -448,7 +498,6 @@ fun BrowserRoot(
                             controller = activeController,
                             playerVm = playerVm,
                             onBack = { nav.popBackStack() },
-                            onLogGap = { gapScreen = Routes.NOW_PLAYING },
                         )
                     } else {
                         Box(
@@ -484,18 +533,19 @@ fun BrowserRoot(
                 },
             )
         }
-        gapScreen?.let { screen ->
+        if (showGapSheet) {
             GapSheet(
                 send = { text ->
                     container.gapsWriter.emit(
                         text = text,
-                        screen = screen,
+                        screen = "launcher",
                         track = playerVm.controller.value?.currentMediaItem?.mediaId,
                     )
                 },
-                onDismiss = { gapScreen = null },
+                onDismiss = { showGapSheet = false },
             )
         }
+    }
     }
 }
 

@@ -14,6 +14,9 @@ object QueueOps {
     const val QUEUED_NEXT = "next"
     const val QUEUED_END = "end"
 
+    /** MediaMetadata extra, true on every song that a vibe mix put in the queue. */
+    const val EXTRA_VIBE = "nocturne.vibe"
+
     /** MediaMetadata extra: unique id of one queue entry (see [entryKeys]). */
     const val EXTRA_ENTRY_ID = "nocturne.entryId"
 

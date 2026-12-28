@@ -88,12 +88,16 @@ The phone MUST be the single writer for any file bearing its own
 | `track` | string | yes | sha256 of the track audio bytes, hex-encoded, lowercase, exactly 64 characters. |
 | `played_ms` | integer | yes | How long the user actually listened: pauses and seeked-over parts excluded, replayed parts included, so it MAY exceed `duration_ms`. MUST be `>= 0`. Phones before 0.4.56 wrote the position at which the track was left instead. |
 | `duration_ms` | integer | yes | The track's full duration in ms. MUST be `>= 0`. |
+| `mix` | string | no | `"vibe"` when the track came from a vibe mix, always the last field. Such a skip is stored as `vibe_skip` and does not count as a quick skip. Absent otherwise; other values are ignored. |
 
 A "play" is an event the user materially listened to; a "skip" is one
 they bailed out of early. The phone-side classifier rule lives in the
 app and is not normative here — the ingester treats them only as labels.
 
 ### 4.2 Like events (`likes-phone-<deviceid>.jsonl`)
+
+The phone app no longer writes these (it has no like button). The ingester
+still reads them, so older files keep counting.
 
 ```json
 {"v":1,"ts":1745679200000,"unit":"track","id":"<sha256>","liked":true}

@@ -80,7 +80,8 @@ object StatsAggregator {
 
     // A quick skip: left after 1-30 s heard. Under a second is flicking past
     // to another song. Skips are forgotten after 90 days, and those before
-    // 2026-11-09 never count: many plays were lost then, but no skips.
+    // 2026-11-09 never count: many plays were lost then, but no skips. A skip
+    // in a vibe mix means "wrong mood" and never counts either.
     // The desktop's top_played bucket uses the same rule (resolver.c).
     private val QUICK_SKIP_MS = 1_000L until 30_000L
     const val QUICK_SKIP_WINDOW_MS = 90L * 24L * 60L * 60L * 1000L
@@ -142,7 +143,7 @@ object StatsAggregator {
                         if (ev.ts > prevTs) perTrackLastTs[track] = ev.ts
                     } else {
                         skipCount += 1
-                        if (ev.playedMs in QUICK_SKIP_MS && ev.ts >= quickSkipsSince) {
+                        if (ev.playedMs in QUICK_SKIP_MS && ev.ts >= quickSkipsSince && ev.mix != StatsEvent.MIX_VIBE) {
                             quickSkips[track] = (quickSkips[track] ?: 0) + 1
                         }
                     }

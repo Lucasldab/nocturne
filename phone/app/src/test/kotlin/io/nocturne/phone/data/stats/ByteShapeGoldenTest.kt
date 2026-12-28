@@ -68,42 +68,6 @@ class ByteShapeGoldenTest {
         assertEquals(expected, json.encodeToString(StatsEvent.serializer(), event))
     }
 
-    @Test fun likesGoldenLine1_track_liked() {
-        val expected = loadGolden("likes-golden.jsonl")[0]
-        val event = LikeEvent(
-            v = 1,
-            ts = 1745679200000L,
-            unit = "track",
-            id = "9a3f4e1b2c5d6e7f8091a2b3c4d5e6f70819f0e1d2c3b4a5968778695a4b3c2d",
-            liked = true,
-        )
-        assertEquals(expected, json.encodeToString(LikeEvent.serializer(), event))
-    }
-
-    @Test fun likesGoldenLine2_track_unliked() {
-        val expected = loadGolden("likes-golden.jsonl")[1]
-        val event = LikeEvent(
-            v = 1,
-            ts = 1745679400000L,
-            unit = "track",
-            id = "9a3f4e1b2c5d6e7f8091a2b3c4d5e6f70819f0e1d2c3b4a5968778695a4b3c2d",
-            liked = false,
-        )
-        assertEquals(expected, json.encodeToString(LikeEvent.serializer(), event))
-    }
-
-    @Test fun likesGoldenLine3_album_liked() {
-        val expected = loadGolden("likes-golden.jsonl")[2]
-        val event = LikeEvent(
-            v = 1,
-            ts = 1745679500000L,
-            unit = "album",
-            id = "alb_abcd1234",
-            liked = true,
-        )
-        assertEquals(expected, json.encodeToString(LikeEvent.serializer(), event))
-    }
-
     @Test fun pinsGoldenLine1_album_pinned() {
         val expected = loadGolden("pins-golden.jsonl")[0]
         val event = PinEvent(
@@ -164,5 +128,13 @@ class ByteShapeGoldenTest {
             app = "0.4.49-dev",
         )
         assertEquals(expected, json.encodeToString(GapEvent.serializer(), event))
+    }
+
+    @Test fun statsLine_in_a_vibe_mix_ends_with_the_mix() {
+        val event = StatsEvent(v = 1, ts = 1L, kind = "skip", track = "t", playedMs = 2L, durationMs = 3L, mix = "vibe")
+        assertEquals(
+            """{"v":1,"ts":1,"kind":"skip","track":"t","played_ms":2,"duration_ms":3,"mix":"vibe"}""",
+            json.encodeToString(StatsEvent.serializer(), event),
+        )
     }
 }

@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.first
  * Long-press action emitter — fire-and-forget JSONL writes for the unsync
  * and delete actions backing the phone's track/album bottom-sheet menu.
  *
- * Unlike PinsWriter / LikesWriter / StatsWriter (which drain a Room table
+ * Unlike PinsWriter / StatsWriter (which drain a Room table
  * to JSONL), this is a direct passthrough: TrackIntents calls emit
  * with the target id + unit, and we append one JSONL line to
  * `actions-phone-<deviceid>.jsonl` at the top level of metaDir.

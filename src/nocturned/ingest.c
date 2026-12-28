@@ -286,6 +286,11 @@ static int handle_play(json_t *root, const char *src_relpath,
     if (strcmp(kind, "play") != 0 && strcmp(kind, "skip") != 0) return 1;
     int is_skip = strcmp(kind, "skip") == 0;
 
+    /* Optional: a skip in a vibe mix means "wrong mood", so it is stored apart
+     * and the resolver's quick-skip rule leaves it out. */
+    const char *mix = json_string_value(json_object_get(root, "mix"));
+    if (is_skip && mix && strcmp(mix, "vibe") == 0) kind = "vibe_skip";
+
     const char *track = json_string_value(jtrack);
     if (!is_sha256_hex(track)) return 1;
 

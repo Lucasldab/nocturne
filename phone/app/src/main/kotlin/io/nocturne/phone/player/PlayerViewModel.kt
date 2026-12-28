@@ -14,12 +14,19 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import io.nocturne.phone.data.AppContainer
+import io.nocturne.phone.data.catalog.EnergyScores
 import io.nocturne.phone.data.db.entity.TrackEntity
+import io.nocturne.phone.ui.browser.mainGenre
+import io.nocturne.phone.ui.system.StatsAggregator
+import io.nocturne.phone.ui.system.loadPhoneStats
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 /**
  * Owns the MediaController <-> PlaybackService binder.
@@ -111,6 +118,54 @@ class PlayerViewModel(
         }
     }
 
+    /**
+     * Start a vibe mix from [trackId]: that song, then others on the phone that
+     * are close to it in genre and energy ([VibeShuffle]). If it is already
+     * playing it plays on, and only the rest of the queue is replaced.
+     */
+    fun playVibe(trackId: String) {
+        val c = _controller.value ?: return
+        viewModelScope.launch {
+            val tracks = container.db.trackDao().listAll().filter { it.isResident }
+            val byId = tracks.associateBy { it.id }
+            val seed = byId[trackId]
+            if (seed == null) {
+                toastNotDownloaded()
+                return@launch
+            }
+            val musicUri = container.syncPrefs.musicTreeUri.first()?.toUri()
+            if (musicUri == null) {
+                toastPickMusicFolder()
+                return@launch
+            }
+            val stats = loadPhoneStats(container, windowMs = StatsAggregator.QUICK_SKIP_WINDOW_MS)
+            val order = withContext(Dispatchers.IO) {
+                val scores = container.syncPrefs.metaTreeUri.first()
+                    ?.let { EnergyScores.load(context, it) } ?: EnergyScores.EMPTY
+                VibeShuffle.build(seed.toSong(), tracks.map { it.toSong() }, scores, Random.Default) { id ->
+                    SkipShuffle.delay(stats.perTrackPlays[id] ?: 0, stats.perTrackQuickSkips[id] ?: 0)
+                }
+            }
+            val items = order.map { byId.getValue(it).toMediaItem(musicTreeUri = musicUri).markVibe() }
+            val playing = c.playbackState == Player.STATE_READY || c.playbackState == Player.STATE_BUFFERING
+            if (playing && c.currentMediaItem?.mediaId == trackId) {
+                c.removeMediaItems(c.currentMediaItemIndex + 1, c.mediaItemCount)
+                c.removeMediaItems(0, c.currentMediaItemIndex)
+                c.addMediaItems(items.drop(1))
+            } else {
+                c.setMediaItems(items, 0, /* startPositionMs = */ 0L)
+                c.prepare()
+            }
+            c.play()
+        }
+    }
+
+    private fun TrackEntity.toSong() = VibeShuffle.Song(
+        id = id,
+        genre = mainGenre,
+        artist = artist.firstOrNull().orEmpty(),
+    )
+
     private fun toastNotDownloaded() {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             android.widget.Toast.makeText(
@@ -162,6 +217,20 @@ class PlayerViewModel(
             c.prepare()
             c.play()
         }
+    }
+
+    /**
+     * Shuffle [tracks], starting anywhere. Turns shuffle on, so the service
+     * moves often-skipped songs back like in any other shuffled queue.
+     */
+    fun playShuffled(tracks: List<TrackEntity>) {
+        val start = tracks.filter { it.isResident }.randomOrNull()
+        if (start == null) {
+            toastNotDownloaded()
+            return
+        }
+        _controller.value?.shuffleModeEnabled = true
+        playFromList(tracks, start)
     }
 
     /**

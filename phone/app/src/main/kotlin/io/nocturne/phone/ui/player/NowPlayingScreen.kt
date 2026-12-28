@@ -25,11 +25,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
@@ -66,6 +61,7 @@ import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
 import androidx.media3.ui.compose.material3.indicator.ProgressSlider
 import io.nocturne.phone.player.PlayerViewModel
 import io.nocturne.phone.share.shareIntent
+import io.nocturne.phone.ui.browser.components.LocalVibeMix
 import io.nocturne.phone.ui.browser.components.TrackActionsSheet
 import io.nocturne.phone.ui.theme.NocturneTheme
 
@@ -79,7 +75,6 @@ fun NowPlayingScreen(
     controller: MediaController,
     playerVm: PlayerViewModel,
     onBack: () -> Unit,
-    onLogGap: () -> Unit,
 ) {
     var metadata by remember { mutableStateOf(controller.mediaMetadata) }
     var currentIndex by remember { mutableIntStateOf(controller.currentMediaItemIndex) }
@@ -136,7 +131,6 @@ fun NowPlayingScreen(
         currentTrack = trackEntity,
         eyebrow = eyebrow,
         onBack = onBack,
-        onLogGap = onLogGap,
     )
 }
 
@@ -154,7 +148,6 @@ private fun NowPlayingBody(
     currentTrack: io.nocturne.phone.data.db.entity.TrackEntity?,
     eyebrow: String,
     onBack: () -> Unit,
-    onLogGap: () -> Unit,
 ) {
     // Terminal Now Playing: metadata-led, file-info card, sticky
     // bottom transport. Top-row breadcrumb `~/now-playing` reinforces the
@@ -171,7 +164,7 @@ private fun NowPlayingBody(
                 .weight(1f)
                 .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
         ) {
-            // 1. Top row — back chevron + breadcrumb + heart.
+            // 1. Top row — back chevron + breadcrumb + share.
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "<",
@@ -201,20 +194,6 @@ private fun NowPlayingBody(
                             .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
                     )
                 }
-                // Friction log. The heart's old slot; the mini player's
-                // long-press is reserved for hold-to-unpin.
-                Text(
-                    text = "+gap",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clickable(role = Role.Button, onClick = onLogGap)
-                        .padding(start = 24.dp, top = 8.dp, bottom = 8.dp),
-                )
-                // Heart icon intentionally absent. If a like-toggle is added
-                // later, re-introduce LikeDao.isLiked(...) Flow + a VM
-                // toggle method — both were deleted as dead code.
             }
 
             Spacer(Modifier.height(12.dp))
@@ -315,12 +294,14 @@ private fun NowPlayingBody(
             )
 
             queueSheetTrack?.let { (id, title) ->
+                val startVibeMix = LocalVibeMix.current
                 TrackActionsSheet(
                     displayName = title,
                     isAlbum = false,
                     onUnsync = { playerVm.unsyncTrack(id) },
                     onDelete = { playerVm.deleteTrack(id) },
                     onDismiss = { queueSheetTrack = null },
+                    onVibeMix = { startVibeMix(id) },
                 )
             }
         }

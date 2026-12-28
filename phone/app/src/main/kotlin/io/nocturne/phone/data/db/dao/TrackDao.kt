@@ -68,9 +68,6 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE albumArtistId = :artistId ORDER BY year, album, discNumber, trackNumber")
     fun tracksByArtistFlow(artistId: String): Flow<List<TrackEntity>>
 
-    @Query("SELECT * FROM tracks WHERE genreId = :genreId ORDER BY title COLLATE NOCASE")
-    fun pagedByGenre(genreId: String): PagingSource<Int, TrackEntity>
-
     /** For manifest reconciliation: bulk update isResident flag. */
     @Query("UPDATE tracks SET isResident = :resident WHERE id IN (:ids)")
     suspend fun setResidentFor(ids: List<String>, resident: Boolean)

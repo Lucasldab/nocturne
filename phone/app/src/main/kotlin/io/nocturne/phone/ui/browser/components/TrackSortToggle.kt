@@ -22,18 +22,25 @@ private fun mono(sizeSp: Int): TextStyle = TextStyle(
     fontSize = sizeSp.sp,
 )
 
-/**
- * Four-chip horizontally-scrollable row: `[a-z]  most  recent  added`.
- * Active mode is bracketed in primary color; inactive modes are muted
- * onSurfaceVariant. Mirrors the StatsScreen window-toggle.
- *
- * Wrapped in [horizontalScroll] because four labels can overflow narrow
- * screens; the existing 3-tab Stats toggle does not need this.
- */
+/** The Tracks tab's sort modes: `[a-z]  most  recent  added`. */
 @Composable
 fun TrackSortToggle(
     current: TrackSortMode,
     onSelect: (TrackSortMode) -> Unit,
+    modifier: Modifier = Modifier,
+) = BracketToggle(TrackSortMode.entries, current, { it.label }, onSelect, modifier)
+
+/**
+ * One row of choices. The active one is bracketed in primary color, the others
+ * are muted. Mirrors the StatsScreen window-toggle. Scrolls sideways where the
+ * labels do not fit.
+ */
+@Composable
+fun <T> BracketToggle(
+    options: List<T>,
+    current: T?,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -42,10 +49,10 @@ fun TrackSortToggle(
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        TrackSortMode.values().forEach { m ->
-            val active = m == current
+        options.forEach { option ->
+            val active = option == current
             Text(
-                text = if (active) "[${m.label}]" else " ${m.label} ",
+                text = if (active) "[${label(option)}]" else " ${label(option)} ",
                 style = mono(12),
                 color = if (active) {
                     MaterialTheme.colorScheme.primary
@@ -54,13 +61,7 @@ fun TrackSortToggle(
                 },
                 modifier = Modifier
                     .padding(vertical = 4.dp)
-                    .then(
-                        if (!active) {
-                            Modifier.clickable { onSelect(m) }
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .then(if (active) Modifier else Modifier.clickable { onSelect(option) }),
             )
         }
     }

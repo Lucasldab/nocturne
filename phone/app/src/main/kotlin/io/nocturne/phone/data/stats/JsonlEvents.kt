@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
  *   - `played_ms` / `duration_ms` are snake_case in JSON; @SerialName is the
  *     only correct way to get that byte shape.
  *   - String fields ("kind", "unit", "track", "id") are emitted as JSON
- *     strings; Boolean fields ("liked", "pinned") as bare true/false; Long
+ *     strings; Boolean fields ("pinned") as bare true/false; Long
  *     fields ("ts", playedMs, durationMs) as bare integers.
  */
 @Serializable
@@ -27,16 +27,13 @@ data class StatsEvent(
     val track: String,                                 // 64-char lowercase hex sha256
     @SerialName("played_ms") val playedMs: Long,
     @SerialName("duration_ms") val durationMs: Long,
-)
-
-@Serializable
-data class LikeEvent(
-    val v: Int,
-    val ts: Long,
-    val unit: String,                                  // "track" or "album"
-    val id: String,
-    val liked: Boolean,
-)
+    /** [MIX_VIBE] for a song from a vibe mix. Left out of the line when null. */
+    val mix: String? = null,
+) {
+    companion object {
+        const val MIX_VIBE = "vibe"
+    }
+}
 
 @Serializable
 data class PinEvent(

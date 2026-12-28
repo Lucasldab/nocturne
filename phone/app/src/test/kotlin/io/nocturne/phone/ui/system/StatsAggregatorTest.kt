@@ -245,4 +245,14 @@ class StatsAggregatorTest {
         )
         assertEquals(mapOf("new" to 1), v.perTrackQuickSkips)
     }
+
+    @Test
+    fun a_skip_in_a_vibe_mix_is_a_skip_but_not_a_quick_skip() {
+        val later = LocalDateTime.of(2027, 1, 20, 12, 0, 0)
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+        val line = "{\"v\":1,\"ts\":${later - 1000},\"kind\":\"skip\",\"track\":\"t\",\"played_ms\":5000,\"duration_ms\":180000,\"mix\":\"vibe\"}"
+        val v = StatsAggregator.aggregate(listOf(line).iterator(), later, ZoneOffset.UTC, allTime = true)
+        assertEquals(emptyMap<String, Int>(), v.perTrackQuickSkips)
+        assertEquals(1, v.skipCount)
+    }
 }

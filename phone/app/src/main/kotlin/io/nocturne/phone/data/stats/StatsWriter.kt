@@ -26,6 +26,7 @@ class StatsWriter(
         durationMs: Long,
         kind: String,
         tsMs: Long,
+        mix: String? = null,
     ): Boolean {
         require(kind == "play" || kind == "skip") {
             "kind must be 'play' or 'skip', got: $kind"
@@ -39,6 +40,7 @@ class StatsWriter(
             track = track,
             playedMs = playedMs,
             durationMs = durationMs,
+            mix = mix,
         )
         return fileWriter.appendLine(
             treeUri = treeUriStr.toUri(),

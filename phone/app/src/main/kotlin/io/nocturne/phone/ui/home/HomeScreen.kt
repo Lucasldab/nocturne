@@ -14,43 +14,88 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.nocturne.phone.data.catalog.DiscoveryPick
-import io.nocturne.phone.data.catalog.Recommendation
+import io.nocturne.phone.data.db.entity.TrackEntity
+import io.nocturne.phone.ui.browser.BrowserViewModel
+import io.nocturne.phone.ui.browser.components.TrackRow
 
 /**
- * Home / For You — the surface that makes the rotation engine visible.
- *
- * Before this existed, `nocturned discover` computed picks every Monday that
- * nothing ever displayed, and recommendations had no destination at all. The
- * browser tabs show what you HAVE; this shows what you have not heard and what
- * you do not own.
+ * Home / For You. First this week's picks: songs you own, chosen on Monday and
+ * already on the phone. They look like any other song in the Tracks tab, so
+ * without this list nothing says which they are. Then artists you do not own.
  */
 @Composable
-fun HomeScreen(vm: HomeViewModel) {
+fun HomeScreen(
+    vm: HomeViewModel,
+    browser: BrowserViewModel,
+    onTrackTap: (TrackEntity, List<TrackEntity>) -> Unit,
+    onShuffle: (List<TrackEntity>) -> Unit,
+    onPlayNext: (TrackEntity) -> Unit,
+    onAddToQueue: (TrackEntity) -> Unit,
+) {
+    LifecycleResumeEffect(vm) {
+        vm.refresh()
+        onPauseOrDispose { }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
-
-    // A reason carries information only where it DIFFERS. Ten consecutive rows
-    // reading "never played" is noise; the one saying "random" is the signal.
-    // So find the dominant reason and show it only on the exceptions.
-    val commonReason = state.picks
-        .groupingBy { it.reason }
-        .eachCount()
-        .maxByOrNull { it.value }
-        ?.key
-        .orEmpty()
+    val all by browser.tracksAlphabetical.collectAsStateWithLifecycle()
+    val pinnedIds by browser.pinnedIdSet.collectAsStateWithLifecycle()
+    val pullProgress by browser.pinnedDownloadProgress.collectAsStateWithLifecycle()
+    val picks = remember(all, state.pickIds) {
+        val byId = all.associateBy { it.id }
+        state.pickIds.mapNotNull { byId[it] }.filter { it.isResident }
+    }
 
     LazyColumn(modifier = Modifier.fillMaxWidth()) {
         item {
             Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SectionLabel("this week", picks.size) }
+                if (picks.isNotEmpty()) {
+                    Text(
+                        text = "$ shuffle",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(role = Role.Button) { onShuffle(picks) }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        if (picks.isEmpty() && !state.loading) {
+            item { Hint(state.note ?: "no picks yet — discovery runs Mondays") }
+        }
+        items(picks, key = { "pick:${it.id}" }, contentType = { "track" }) { t ->
+            TrackRow(
+                track = t,
+                isPinned = pinnedIds.contains(t.id),
+                pullProgress = pullProgress.perTrack[t.id],
+                onTap = { onTrackTap(t, picks) },
+                onPinClick = { browser.togglePinTrack(t.id) },
+                onPlayNext = { onPlayNext(t) },
+                onAddToQueue = { onAddToQueue(t) },
+                onUnsync = { browser.unsyncTrack(t.id) },
+                onDelete = { browser.deleteTrack(t.id) },
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(20.dp))
             SectionLabel("new to you", state.recommendations.size)
         }
         if (state.recommendations.isEmpty() && !state.loading) {
@@ -65,30 +110,6 @@ fun HomeScreen(vm: HomeViewModel) {
                 trailing = rec.because.firstOrNull()?.let { "← $it" } ?: "",
                 requested = q in state.requested,
                 onTap = { vm.fetch(q) },
-            )
-        }
-
-        item {
-            Spacer(Modifier.height(20.dp))
-            SectionLabel("this week", state.picks.size)
-        }
-        if (state.picks.isEmpty()) {
-            item { Hint(state.note ?: "no picks yet — discovery runs Mondays") }
-        }
-        items(state.picks, key = { it.id.ifBlank { it.query } }) { pick ->
-            FeedRow(
-                title = pick.title,
-                // Reason before album: the line truncates from the right, and a
-                // long compilation title was eating "never played" down to
-                // "neve…". The album is the least important part here.
-                subtitle = listOf(
-                    pick.artist,
-                    if (pick.reason != commonReason) pick.reason.replace("_", " ") else "",
-                ).filter { it.isNotBlank() }.joinToString("  ·  "),
-                trailing = pick.album,
-                requested = pick.id.ifBlank { pick.query } in state.requested,
-                onTap = { vm.pin(pick) },
-                action = "PIN" to "PINNED",
             )
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -124,7 +145,6 @@ private fun FeedRow(
     trailing: String,
     requested: Boolean,
     onTap: () -> Unit,
-    action: Pair<String, String> = "GET" to "QUEUED",
 ) {
     Row(
         modifier = Modifier
@@ -166,7 +186,7 @@ private fun FeedRow(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Text(
-                text = if (requested) action.second else action.first,
+                text = if (requested) "QUEUED" else "GET",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface,

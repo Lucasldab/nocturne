@@ -1,13 +1,8 @@
 package io.nocturne.phone.data.db
 
-import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.nocturne.phone.data.db.entity.LikeEntity
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,24 +46,6 @@ class Migration3to4Test {
                 c.moveToFirst()
                 check(c.getInt(0) == 0) { "expected likes table to be empty post-migration" }
             }
-        }
-    }
-
-    @Test
-    fun freshV4Db_isUsableAndLikesEmpty() = runBlocking {
-        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db = Room.inMemoryDatabaseBuilder(ctx, NocturneDatabase::class.java)
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-            .build()
-        try {
-            check(db.likeDao().count() == 0) { "fresh v=4 DB should have empty likes table" }
-            // Insert a like, then read back via Flow.
-            db.likeDao().upsert(
-                LikeEntity(id = "t1", unit = "track", liked = true, likedAt = 1L),
-            )
-            check(db.likeDao().isLiked("t1", "track").first() == true)
-        } finally {
-            db.close()
         }
     }
 }

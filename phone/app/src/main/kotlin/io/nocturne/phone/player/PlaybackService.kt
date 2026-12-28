@@ -317,13 +317,12 @@ class PlaybackService : MediaSessionService() {
         val statsWriter = container.statsWriter
         player.addListener(StatsListener(player, statsWriter, serviceScope))
 
-        // Drain any pending pin/like/download events on service start.
+        // Drain any pending pin/download events on service start.
         // The serviceScope (FGS) hosts the drain so it survives Doze; if metaTreeUri
         // is not yet provisioned (first run), drain returns 0 and the rows stay
         // unsynced for the next attempt.
         serviceScope.launch {
             container.pinsWriter.drain()
-            container.likesWriter.drain()
             runCatching { container.downloadsWriter.drain() }
         }
 

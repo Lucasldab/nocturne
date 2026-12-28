@@ -119,12 +119,12 @@ fun BrowserRoot(
     // once the snackbar goes away without undo.
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     val snackScope = androidx.compose.runtime.rememberCoroutineScope()
-    // Friction log: non-null = sheet open, holding the `screen` value to log.
-    var gapScreen by rememberSaveable { mutableStateOf<String?>(null) }
+    // Friction log, opened from the app's launcher shortcut.
+    var showGapSheet by rememberSaveable { mutableStateOf(false) }
     val gapRequested by container.gapRequests.collectAsStateWithLifecycle()
     LaunchedEffect(gapRequested) {
         if (gapRequested) {
-            gapScreen = "launcher"
+            showGapSheet = true
             container.gapRequests.value = false
         }
     }
@@ -448,7 +448,6 @@ fun BrowserRoot(
                             controller = activeController,
                             playerVm = playerVm,
                             onBack = { nav.popBackStack() },
-                            onLogGap = { gapScreen = Routes.NOW_PLAYING },
                         )
                     } else {
                         Box(
@@ -484,16 +483,16 @@ fun BrowserRoot(
                 },
             )
         }
-        gapScreen?.let { screen ->
+        if (showGapSheet) {
             GapSheet(
                 send = { text ->
                     container.gapsWriter.emit(
                         text = text,
-                        screen = screen,
+                        screen = "launcher",
                         track = playerVm.controller.value?.currentMediaItem?.mediaId,
                     )
                 },
-                onDismiss = { gapScreen = null },
+                onDismiss = { showGapSheet = false },
             )
         }
     }

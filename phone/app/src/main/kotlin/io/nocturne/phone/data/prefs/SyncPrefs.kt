@@ -84,7 +84,6 @@ class SyncPrefs(private val ctx: Context) {
      *
      * The returned value is used to name JSONL files per docs/jsonl-spec.md §3:
      *   stats/phone-<deviceid>.jsonl
-     *   likes-phone-<deviceid>.jsonl
      *   pins-phone-<deviceid>.jsonl
      */
     suspend fun deviceId(): String = withContext(Dispatchers.IO) {

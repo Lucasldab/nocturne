@@ -13,7 +13,6 @@ import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.TrackIntents
 import io.nocturne.phone.data.db.entity.AlbumEntity
 import io.nocturne.phone.data.db.entity.ArtistEntity
-import io.nocturne.phone.data.db.entity.GenreEntity
 import io.nocturne.phone.data.db.entity.TrackEntity
 import io.nocturne.phone.ui.system.loadPhoneStats
 import io.nocturne.phone.ui.system.StatsView
@@ -36,7 +35,7 @@ import kotlinx.coroutines.launch
  * are eagerly created (cheap — they're cold until collected) and cached in
  * viewModelScope so tab switches don't lose scroll position.
  *
- * Detail flows (`tracksByAlbum` / `tracksByArtist` / `tracksByGenre`) are
+ * Detail flows (`tracksByAlbum` / `tracksByArtist`) are
  * created on demand because their query parameter is per-route.
  */
 class BrowserViewModel(private val container: AppContainer) : ViewModel() {
@@ -50,10 +49,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     // The alphabetical browse axes (tracksAlphabetical / albumsAll /
     // artistsAll below) are non-paged: Pager+scrollToItem can't reach indices
-    // outside the loaded paging window. The genre tab stays paged.
-
-    val genres: Flow<PagingData<GenreEntity>> =
-        Pager(cfg) { container.db.genreDao().pagedAll() }.flow.cachedIn(viewModelScope)
+    // outside the loaded paging window.
 
     fun tracksByAlbum(albumId: String): Flow<PagingData<TrackEntity>> =
         Pager(cfg) { container.db.trackDao().pagedByAlbum(albumId) }
@@ -61,10 +57,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     fun tracksByArtist(artistId: String): Flow<PagingData<TrackEntity>> =
         Pager(cfg) { container.db.trackDao().pagedByArtist(artistId) }
-            .flow.cachedIn(viewModelScope)
-
-    fun tracksByGenre(genreId: String): Flow<PagingData<TrackEntity>> =
-        Pager(cfg) { container.db.trackDao().pagedByGenre(genreId) }
             .flow.cachedIn(viewModelScope)
 
     fun albumsByArtist(artistId: String): Flow<List<AlbumEntity>> =
@@ -116,6 +108,29 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = emptyList(),
             )
+
+    val genreGroups: StateFlow<List<GenreGroup>> =
+        container.db.trackDao().flowAll()
+            .map { GenreGroups.of(it) }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList(),
+            )
+
+    /** Null until the stored choice has been read. */
+    val librarySection: StateFlow<LibrarySection?> =
+        container.syncPrefs.librarySection
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = null,
+            )
+
+    fun setLibrarySection(section: LibrarySection) {
+        viewModelScope.launch { container.syncPrefs.setLibrarySection(section) }
+    }
 
     val albumsAll: StateFlow<List<AlbumEntity>> =
         container.db.albumDao().flowAll()

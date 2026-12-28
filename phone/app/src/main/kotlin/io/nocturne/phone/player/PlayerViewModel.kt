@@ -16,6 +16,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import io.nocturne.phone.data.AppContainer
 import io.nocturne.phone.data.catalog.EnergyScores
 import io.nocturne.phone.data.db.entity.TrackEntity
+import io.nocturne.phone.ui.browser.mainGenre
 import io.nocturne.phone.ui.system.StatsAggregator
 import io.nocturne.phone.ui.system.loadPhoneStats
 import kotlinx.coroutines.Dispatchers
@@ -161,7 +162,7 @@ class PlayerViewModel(
 
     private fun TrackEntity.toSong() = VibeShuffle.Song(
         id = id,
-        genre = genre.firstOrNull { it.isNotBlank() }?.trim(),
+        genre = mainGenre,
         artist = artist.firstOrNull().orEmpty(),
     )
 
@@ -216,6 +217,20 @@ class PlayerViewModel(
             c.prepare()
             c.play()
         }
+    }
+
+    /**
+     * Shuffle [tracks], starting anywhere. Turns shuffle on, so the service
+     * moves often-skipped songs back like in any other shuffled queue.
+     */
+    fun playShuffled(tracks: List<TrackEntity>) {
+        val start = tracks.filter { it.isResident }.randomOrNull()
+        if (start == null) {
+            toastNotDownloaded()
+            return
+        }
+        _controller.value?.shuffleModeEnabled = true
+        playFromList(tracks, start)
     }
 
     /**

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.nocturne.phone.ui.browser.LibrarySection
 import io.nocturne.phone.ui.browser.TrackSortMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -27,6 +28,7 @@ private val LAST_STATS_SYNC_AT = longPreferencesKey("last_stats_sync_at_ms")
 private val STORAGE_BUDGET_GB = intPreferencesKey("storage_budget_gb")
 private val NOTIF_PROMPT_SHOWN = booleanPreferencesKey("notif_prompt_shown")
 private val TRACK_SORT_MODE = stringPreferencesKey("track_sort_mode")
+private val LIBRARY_SECTION = stringPreferencesKey("library_section")
 
 /**
  * Single-purpose DataStore wrapper. Keys:
@@ -195,5 +197,13 @@ class SyncPrefs(private val ctx: Context) {
 
     suspend fun setTrackSortMode(mode: TrackSortMode) {
         ctx.syncDataStore.edit { it[TRACK_SORT_MODE] = mode.persistedKey }
+    }
+
+    /** What the Library tab last showed. */
+    val librarySection: Flow<LibrarySection> =
+        ctx.syncDataStore.data.map { LibrarySection.fromPersistedKey(it[LIBRARY_SECTION]) }
+
+    suspend fun setLibrarySection(section: LibrarySection) {
+        ctx.syncDataStore.edit { it[LIBRARY_SECTION] = section.persistedKey }
     }
 }

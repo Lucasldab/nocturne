@@ -88,6 +88,7 @@ applied when it reconnects.
 - Browse and search the full catalog, including music not on the device
 - Pin albums or tracks to bring them onto the phone, or unpin them with undo
 - Queue with reorder, swipe to remove and play next
+- Vibe shuffle: start from a song and play others close to it in genre and energy
 - Request a download from the app, or by sharing a Spotify link to it
 
 **Daemon** (C, SQLite, TagLib, libcurl for loopback only)

@@ -4,36 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * `discovery.json` — this week's Weekly Discovery picks, published by
- * `nocturne-recommend discovery` on the desktop.
- *
- * Deliberately separate from manifest.json. The resolver only makes
- * weekly_discovery tracks RESIDENT once there are 10+ phone plays (cold
- * start), which hides them exactly when a freshly rebuilt library needs
- * them most. A pick is a suggestion, not a file — publishing it independently
- * lets this surface show picks and fetch on tap regardless of residency.
- */
-@Serializable
-data class DiscoveryJson(
-    val v: Int = 1,
-    @SerialName("generated_at") val generatedAt: Long = 0L,
-    val picks: List<DiscoveryPick> = emptyList(),
-)
-
-@Serializable
-data class DiscoveryPick(
-    val id: String = "",
-    val artist: String = "",
-    val title: String = "",
-    val album: String = "",
-    /** never_played | aged_out | adjacent_to_loved | random */
-    val reason: String = "",
-    val week: String = "",
-    /** Pre-built because the phone has no INTERNET permission. */
-    val query: String = "",
-)
-
-/**
  * `recommendations.json` — artists NOT in the library, ranked from
  * ListenBrainz similarity weighted by local plays/pins/likes.
  */

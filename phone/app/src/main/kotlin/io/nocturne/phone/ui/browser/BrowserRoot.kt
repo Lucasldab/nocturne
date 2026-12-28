@@ -383,7 +383,24 @@ fun BrowserRoot(
                 // Home / For You — Discovery picks and recommendations, the
                 // surfaces the resolver has been computing with nowhere to show.
                 composable(Routes.HOME) {
-                    HomeScreen(viewModel(factory = HomeVMFactory(container)))
+                    HomeScreen(
+                        vm = viewModel(factory = HomeVMFactory(container)),
+                        browser = vm,
+                        onTrackTap = { track, shown ->
+                            requestPlay {
+                                playerVm.playFromList(shown, track)
+                                nav.navigate(Routes.NOW_PLAYING)
+                            }
+                        },
+                        onShuffle = { tracks ->
+                            requestPlay {
+                                playerVm.playShuffled(tracks)
+                                nav.navigate(Routes.NOW_PLAYING)
+                            }
+                        },
+                        onPlayNext = playNextWithToast,
+                        onAddToQueue = enqueueWithToast,
+                    )
                 }
                 composable(Routes.LIBRARY) {
                     LibraryScreen(

@@ -5,8 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.nocturne.phone.data.AppContainer
-import io.nocturne.phone.data.catalog.DiscoveryJson
-import io.nocturne.phone.data.catalog.DiscoveryPick
+import io.nocturne.phone.data.catalog.ManifestJson
 import io.nocturne.phone.data.catalog.Recommendation
 import io.nocturne.phone.data.catalog.RecommendationsJson
 import io.nocturne.phone.data.catalog.SafCatalogSource
@@ -22,7 +21,8 @@ import java.util.UUID
 
 data class HomeState(
     val loading: Boolean = true,
-    val picks: List<DiscoveryPick> = emptyList(),
+    /** This week's picks, as track ids. */
+    val pickIds: List<String> = emptyList(),
     val recommendations: List<Recommendation> = emptyList(),
     /** Queries already requested this session — drives the row's label. */
     val requested: Set<String> = emptySet(),
@@ -33,12 +33,12 @@ data class HomeState(
  * Home / For You.
  *
  * Reads two files the desktop publishes into the meta tree and Syncthing
- * delivers: discovery.json (tracks you own but have not heard) and
- * recommendations.json (artists you do NOT own). Both are plain files — the app
- * has no INTERNET permission, so every query it might need is
- * pre-built on the desktop.
+ * delivers: manifest.json, whose weekly_discovery songs are this week's picks,
+ * and recommendations.json (artists you do NOT own). Both are plain files: the
+ * app has no INTERNET permission, so every query it might need is pre-built on
+ * the desktop.
  *
- * Tapping a row writes a DownloadEntity; DownloadsWriter drains it to
+ * Tapping a recommendation writes a DownloadEntity; DownloadsWriter drains it to
  * downloads-phone-*.jsonl, the daemon's `download` command execs flacget, and
  * status comes back through downloads-desktop.jsonl.
  */
@@ -48,10 +48,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state.asStateFlow()
 
-    init {
-        refresh()
-    }
-
+    /** The screen calls this whenever it is shown, so Monday's picks appear without a restart. */
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
             val treeUri = container.syncPrefs.metaTreeUri.first()
@@ -61,8 +58,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             }
             val src = SafCatalogSource(container.appContext, treeUri.toUri())
             val picks = runCatching {
-                src.openDiscovery()?.use {
-                    json.decodeFromString<DiscoveryJson>(it.readBytes().decodeToString()).picks
+                src.openManifest()?.use {
+                    weeklyPickIds(json.decodeFromString<ManifestJson>(it.readBytes().decodeToString()))
                 }
             }.getOrNull().orEmpty()
             val recs = runCatching {
@@ -81,20 +78,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             _state.value = HomeState(
                 loading = false,
                 // The screen keys rows by these; a duplicate would crash it.
-                picks = picks.distinctBy { it.id.ifBlank { it.query } },
+                pickIds = picks.distinct(),
                 recommendations = recs.distinctBy { it.artistMbid.ifBlank { it.name } },
                 requested = _state.value.requested,
                 note = note,
             )
         }
-    }
-
-    /** Picks are songs already in the library: pin that copy to the phone. */
-    fun pin(pick: DiscoveryPick) {
-        if (pick.id.isBlank()) return fetch(pick.query)
-        if (pick.id in _state.value.requested) return
-        _state.value = _state.value.copy(requested = _state.value.requested + pick.id)
-        viewModelScope.launch(Dispatchers.IO) { container.trackIntents.pin(pick.id) }
     }
 
     /** Request a download. Safe to tap twice — the row is keyed by query. */
@@ -120,3 +109,7 @@ class HomeVMFactory(private val container: AppContainer) : ViewModelProvider.Fac
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
         HomeViewModel(container) as T
 }
+
+/** Songs the desktop chose for this week; they are on the phone already. */
+internal fun weeklyPickIds(manifest: ManifestJson): List<String> =
+    manifest.resident.filter { "weekly_discovery" in it.buckets }.map { it.id }

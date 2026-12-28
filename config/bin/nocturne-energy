@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Rank every track in the library by how energetic it sounds.
+
+Writes <meta>/energy.json: {"v": 1, "tracks": {<track id>: <0-100 or null>}}.
+The number is the track's place in this library, 0 for the calmest and 100 for
+the heaviest, so 80 means heavier than about 80% of it. Raw scores bunch up in
+the middle; places are spread evenly. Tracks under a minute are mostly intros
+and interludes: they are null, and hold no place.
+
+The score behind it comes from the middle 90 seconds of the file: how loud it is, how
+the sound is spread from bass to treble, how much it moves, how dense it is,
+and how many hits per second. The weights were fitted to Spotify's published
+`energy` values for 494 tracks by 208 artists. On artists left out of the fit,
+the rank correlation was 0.82 (0.68 for loudness alone).
+
+The measurements are always taken from the originals in the library, never from
+the levelled phone copies: loudness is one of the inputs. Audio files are only
+read, and nothing here uses the network.
+
+A track is measured once and remembered by id. A file that cannot be read is
+reported, left out, and tried again next time. Files are only rewritten when
+their content changes, so Syncthing stays quiet.
+
+Runs after every cycle (nocturne-cycle.service). Run it once by hand first: a
+whole library takes a while (3,500 tracks: about 20 minutes with --jobs 6).
+
+Usage: nocturne-energy [--jobs N]
+  --jobs   tracks measured at once (default 2)
+
+Needs ffmpeg, ffprobe and numpy (Debian: python3-numpy).
+
+Environment: NOCTURNE_META (~/sync/nocturne/meta),
+NOCTURNE_DB (~/.local/share/nocturne/nocturne.db),
+NOCTURNE_ENERGY (~/.local/share/nocturne/energy.json), the remembered raw scores
+"""
+import argparse
+import bisect
+import concurrent.futures
+import json
+import os
+import pathlib
+import sqlite3
+import subprocess
+import sys
+
+import numpy as np
+
+VERSION = 2  # raise when the measurements or weights change: rescores everything
+
+SHORTEST = 60  # seconds
+RATE, FRAME, HOP = 22050, 1024, 512
+BANDS = ((30, 150), (150, 600), (600, 2500), (2500, 11025))  # Hz
+WINDOW = np.hanning(FRAME).astype(np.float32)
+FREQS = np.fft.rfftfreq(FRAME, 1 / RATE)
+# Roughly the BS.1770 loudness weighting, as power.
+EAR = (FREQS / (FREQS + 40)) ** 4 * (1 + 1.5 * FREQS**4 / (FREQS**4 + 1500.0**4))
+
+# Order: loudness, share of each band, movement in each band, density (3),
+# hits per second, noisiness.
+MEAN = np.array([-10.206, -3.1668, -6.3796, -8.0513, -13.501, 1.1777, 1.0215, 0.93605, 1.1402,
+                 -11.23, -7.1908, -5.1191, 3.3745, -1.1548])
+SPREAD = np.array([2.1363, 1.6032, 1.8107, 2.5316, 3.9804, 0.36059, 0.26547, 0.32359, 0.46088,
+                   4.7721, 2.8666, 2.0405, 0.60163, 0.37446])
+WEIGHT = np.array([0.05993, 0.03121, 0.006725, 0.02753, 0.0624, 0.03717, 0.02756, -0.03122, -3.543e-05,
+                   0.02052, 0.02404, -0.01994, 0.04743, 0.002102])
+BASE = 0.69259
+
+
+def length(path):
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+        capture_output=True, text=True)
+    try:
+        return float(probe.stdout)
+    except ValueError:
+        raise ValueError("cannot read its length") from None
+
+
+def decode(path, seconds):
+    """The middle 90 seconds as mono samples."""
+    start = max(0.0, seconds / 2 - 45)
+    out = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-threads", "1", "-ss", str(start), "-t", "90", "-i", path,
+         "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"], capture_output=True)
+    if out.returncode:
+        raise ValueError("ffmpeg cannot decode it")
+    samples = np.frombuffer(out.stdout, np.float32)
+    if len(samples) < RATE * 10:
+        raise ValueError("under 10 seconds of audio")
+    return samples
+
+
+def measure(x):
+    frames = np.lib.stride_tricks.sliding_window_view(x, FRAME)[::HOP]
+    power = np.abs(np.fft.rfft(frames * WINDOW, axis=1)) ** 2
+
+    heard = (power * EAR).sum(1) * 4 / (FRAME * (WINDOW**2).sum()) / 2
+    gated = heard[heard > 1e-7]
+    gated = gated[gated > 0.1 * gated.mean()] if len(gated) else heard
+    loudness = 10 * np.log10(gated.mean() + 1e-12)
+
+    bands = np.stack([power[:, (FREQS >= lo) & (FREQS < hi)].sum(1) for lo, hi in BANDS], 1) + 1e-9
+    share = 10 * np.log10(bands.mean(0) / bands.mean(0).sum())
+    rise = np.maximum(0, np.diff(10 * np.log10(bands), axis=0))
+    level = np.percentile(10 * np.log10(bands.sum(1)), [10, 30, 50, 95])
+
+    jump = rise.mean(1)
+    hits = ((jump[1:-1] > jump[:-2]) & (jump[1:-1] >= jump[2:]) & (jump[1:-1] > jump.mean() + jump.std())).sum()
+
+    spectrum = power.mean(0)[1:] + 1e-12
+    noisiness = np.log10(np.exp(np.log(spectrum).mean()) / spectrum.mean())
+    return np.array([loudness, *share, *rise.mean(0), *(level[:3] - level[3]), hits / (len(x) / RATE), noisiness])
+
+
+def score(path):
+    """About 0 to 100, but not cut off at either end. None for a short track."""
+    seconds = length(path)
+    if seconds < SHORTEST:
+        return None
+    energy = BASE + ((measure(decode(path, seconds)) - MEAN) / SPREAD) @ WEIGHT
+    return round(float(energy) * 100, 2)
+
+
+def places(scores):
+    """Each score's place among all of them, 0 to 100; equal scores share one."""
+    order = sorted(s for s in scores.values() if s is not None)
+    last = max(1, len(order) - 1)
+
+    def place(s):
+        return round(50 * (bisect.bisect_left(order, s) + bisect.bisect_right(order, s) - 1) / last)
+
+    return {i: None if s is None else place(s) for i, s in scores.items()}
+
+
+def load(path):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def write_if_changed(path, value):
+    text = json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n"
+    if path.exists() and path.read_text() == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def main():
+    home = pathlib.Path.home()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--jobs", type=int, default=2)
+    args = ap.parse_args()
+    meta = pathlib.Path(os.environ.get("NOCTURNE_META") or home / "sync/nocturne/meta")
+    db = pathlib.Path(os.environ.get("NOCTURNE_DB") or home / ".local/share/nocturne/nocturne.db")
+    store = pathlib.Path(os.environ.get("NOCTURNE_ENERGY") or home / ".local/share/nocturne/energy.json")
+
+    con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
+    paths = dict(con.execute("SELECT sha256, path FROM tracks"))
+    con.close()
+    if not paths:
+        sys.exit("nocturne-energy: no tracks in the database; left everything as it was")
+
+    old = load(store)
+    known = old.get("tracks", {}) if old.get("v") == VERSION else {}
+    scores = {i: s for i, s in known.items() if i in paths}
+    todo = sorted(i for i in paths if i not in scores)
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(max(1, args.jobs)) as pool:
+        jobs = {pool.submit(score, paths[i]): i for i in todo}
+        for n, job in enumerate(concurrent.futures.as_completed(jobs), 1):
+            track = jobs[job]
+            try:
+                scores[track] = job.result()
+            except (ValueError, OSError) as err:
+                failed += 1
+                print(f"nocturne-energy: skipped {paths[track]}: {err}", file=sys.stderr)
+            if n % 200 == 0:  # a first run is long; keep what is done
+                write_if_changed(store, {"v": VERSION, "tracks": scores})
+
+    write_if_changed(store, {"v": VERSION, "tracks": scores})
+    write_if_changed(meta / "energy.json", {"v": 1, "tracks": places(scores)})
+    print(f"nocturne-energy: {len(todo) - failed} measured, {failed} skipped, {len(scores)} known in all")
+
+
+if __name__ == "__main__":
+    main()
